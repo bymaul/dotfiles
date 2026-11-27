@@ -8,22 +8,30 @@ import "../services" as Services
 import "control"
 BasePopup {
     id: root
-    property var body: null
-    extraGrabWindows: root.body != null ? [root.body] : []
+    required property var clock
     implicitWidth: Services.Theme.popupWidth
     readonly property bool hasHistory: Services.Notifs.history.length > 0
-    readonly property int calendarFixedHeight: root.body?.calendarFixedHeight ?? 0
+    readonly property int calendarFixedHeight: calendarCard.fixedHeight
     readonly property int maxStackedHeight: Math.max(0, root.anchorScreenHeight - Services.Theme.popupTopGap - Services.Theme.popupMargin - (root.anchorFullscreen ? 0 : Services.Theme.barHeight))
     readonly property int panelMaxHeight: Math.max(0, root.maxStackedHeight - Services.Theme.popupSpacing - root.calendarFixedHeight)
     readonly property int chromeHeight: fixedRows.implicitHeight + (root.hasHistory ? 2 * Services.Theme.popupSpacing + Services.Theme.rowHeight : 0)
     readonly property int baseHeight: 2 * Services.Theme.popupPadding + root.chromeHeight
     readonly property int listCap: Math.max(64, root.panelMaxHeight - root.baseHeight)
     readonly property int listHeight: root.hasHistory ? Math.min(root.listCap, historyList.contentHeight) : 0
-    implicitHeight: root.baseHeight + root.listHeight
+    implicitHeight: root.baseHeight + root.listHeight + Services.Theme.popupSpacing + root.calendarFixedHeight
     PanelNavKeys {
         host: root
         panel: root
     }
+    Shortcut { sequence: "t"; enabled: root.visible && root.selectedKind() === "calendar"; onActivated: calendarCard.resetToToday() }
+    Shortcut { sequence: "Shift+H"; enabled: root.visible && root.selectedKind() === "calendar"; onActivated: calendarCard.stepMonth(-1) }
+    Shortcut { sequence: "Shift+L"; enabled: root.visible && root.selectedKind() === "calendar"; onActivated: calendarCard.stepMonth(1) }
+    Shortcut { sequence: "Shift+K"; enabled: root.visible && root.selectedKind() === "calendar"; onActivated: calendarCard.stepMonth(-12) }
+    Shortcut { sequence: "Shift+J"; enabled: root.visible && root.selectedKind() === "calendar"; onActivated: calendarCard.stepMonth(12) }
+    Shortcut { sequence: "Shift+Left"; enabled: root.visible && root.selectedKind() === "calendar"; onActivated: calendarCard.stepMonth(-1) }
+    Shortcut { sequence: "Shift+Right"; enabled: root.visible && root.selectedKind() === "calendar"; onActivated: calendarCard.stepMonth(1) }
+    Shortcut { sequence: "Shift+Up"; enabled: root.visible && root.selectedKind() === "calendar"; onActivated: calendarCard.stepMonth(-12) }
+    Shortcut { sequence: "Shift+Down"; enabled: root.visible && root.selectedKind() === "calendar"; onActivated: calendarCard.stepMonth(12) }
     onVisibleChanged: {
         if (visible && !wasVisible) {
             selectedIndex = 0;
@@ -34,6 +42,7 @@ BasePopup {
             root.historySpan = Services.Notifs.history.length > 0 ? Services.Notifs.history.length + 1 : 0;
             root.pendingCalendarShift = 0;
             trayRow.reset();
+            calendarCard.resetToToday();
         }
         Services.Notifs.setSuppressed(visible);
         Services.Notifs.historyVisible = visible;
@@ -107,7 +116,7 @@ BasePopup {
         return root.sectionStart("calendar");
     }
     function calCard(): var {
-        return root.body?.calendar ?? null;
+        return calendarCard;
     }
     function exitCalendarFocus(): void {
         if (root.selectedKind() !== "calendar")
@@ -764,6 +773,13 @@ BasePopup {
                     }
                 }
             }
+        }
+
+        CalendarCard {
+            id: calendarCard
+            clock: root.clock
+            popup: root
+            focused: root.selectedKind() === "calendar"
         }
     }
 }

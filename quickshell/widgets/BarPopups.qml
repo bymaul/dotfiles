@@ -8,7 +8,6 @@ Item {
     required property var bar
     required property var clock
 
-    readonly property alias bodyPanel: bodyPanel
     readonly property alias controlPanel: controlPanelPopup
 
     property string pendingOpen: ""
@@ -84,13 +83,6 @@ Item {
         return def.loader ? def.loader.item : null;
     }
 
-    readonly property var allPopups: {
-        const out = [];
-        for (const d of root.popupDefs)
-            out.push(root.itemFor(d));
-        out.push(bodyPanel);
-        return out;
-    }
     readonly property var exclusivePopups: {
         const out = [];
         for (const d of root.popupDefs)
@@ -103,7 +95,6 @@ Item {
             if (d.right)
                 out.push(root.itemFor(d));
         }
-        out.push(bodyPanel);
         return out;
     }
 
@@ -211,8 +202,6 @@ Item {
                 target.anchor.window = returnTo.anchor.window;
             else
                 target.anchor.window = root.bar.currentPopupAnchor();
-            if (target === controlPanelPopup && bodyPanel && bodyPanel.anchor)
-                bodyPanel.anchor.window = target.anchor.window;
         }
         target.returnTo = open ? returnTo : null;
         target.visible = open;
@@ -222,14 +211,10 @@ Item {
     function followPopupAnchor(anchor): void {
         if (!anchor)
             return;
-        for (const p of root.allPopups) {
+        for (const p of root.exclusivePopups) {
             if (!p || !p.anchor || p.anchor.window === anchor)
                 continue;
-            // Hidden popups normally don't need re-anchoring, but the control
-            // body must follow even while its panel is mid-reanchor.
-            const panelReanchoring = p.controlPanel
-                && (p.controlPanel.visible || p.controlPanel.pendingAnchor != null);
-            if (!p.visible && !panelReanchoring)
+            if (!p.visible)
                 continue;
             if (typeof p.reanchor === "function") {
                 p.reanchor(anchor);
@@ -242,12 +227,6 @@ Item {
     ControlPanelPopup {
         id: controlPanelPopup
         bar: root.bar
-        body: bodyPanel
-    }
-    ControlBodyPopup {
-        id: bodyPanel
-        bar: root.bar
-        controlPanel: controlPanelPopup
         clock: root.clock
     }
     WifiPopup {

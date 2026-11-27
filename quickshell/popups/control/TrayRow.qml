@@ -214,6 +214,13 @@ Rectangle {
         clampSelection();
     }
 
+    function openMenuFromIcon(item: var) {
+        if (!item || !item.hasMenu)
+            return;
+        root.expand();
+        root.openMenuFor(item);
+    }
+
     function diveSubmenu(entry: var) {
         if (!entry || !entry.hasChildren)
             return;
@@ -275,14 +282,6 @@ Rectangle {
                         visible: (trayIcon.modelData?.icon ?? "") !== ""
                     }
 
-                    QsMenuAnchor {
-                        id: menuAnchor
-                        menu: trayIcon.modelData?.menu ?? null
-                        anchor.item: trayIcon
-                        anchor.edges: Edges.Bottom
-                        anchor.gravity: Edges.Bottom
-                    }
-
                     MouseArea {
                         anchors.fill: parent
                         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
@@ -297,10 +296,12 @@ Rectangle {
 
                             try {
                                 if (mouse.button === Qt.RightButton) {
-                                    if (item.hasMenu && item.onlyMenu)
-                                        menuAnchor.open();
+                                    if (item.hasMenu)
+                                        root.openMenuFromIcon(item);
                                     else
                                         item.activate();
+                                } else if (mouse.button === Qt.LeftButton && item.onlyMenu && item.hasMenu) {
+                                    root.openMenuFromIcon(item);
                                 } else {
                                     root.expand();
                                 }
@@ -347,6 +348,20 @@ Rectangle {
                 readonly property bool isSelected: root.expanded && index === root.selection && !isSeparator
                 readonly property bool isDisabled: root.inMenu && entryRow.modelData?.enabled === false
                 readonly property bool isHovered: entryArea.containsMouse && !isSeparator
+                readonly property bool hasIcon: (entryRow.modelData?.icon ?? "") !== ""
+                readonly property string indicatorGlyph: {
+                    if (!root.inMenu)
+                        return "";
+                    const entry = entryRow.modelData;
+                    if (!entry || entry.checkState !== Qt.Checked)
+                        return "";
+                    if (entry.buttonType === QsMenuButtonType.CheckBox)
+                        return "✓";
+                    if (entry.buttonType === QsMenuButtonType.RadioButton)
+                        return "●";
+                    return "";
+                }
+                readonly property int leadingWidth: ((root.inMenu ? 1 : 0) + (entryRow.hasIcon ? 1 : 0)) * (Services.Theme.traySize + Services.Theme.popupSpacing)
 
                 onIsSelectedChanged: {
                     if (isSelected && root.popup.visible)
@@ -402,8 +417,19 @@ Rectangle {
                         }
                         spacing: Services.Theme.popupSpacing
 
+                        Text {
+                            visible: root.inMenu
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Services.Theme.traySize
+                            horizontalAlignment: Text.AlignHCenter
+                            text: entryRow.indicatorGlyph
+                            color: entryRow.isSelected ? Services.Theme.accentFg : entryRow.isDisabled ? Services.Theme.dim : Services.Theme.accent
+                            font.family: Services.Theme.font
+                            font.pixelSize: Services.Theme.px11
+                        }
+
                         Image {
-                            visible: !root.inMenu && (entryRow.modelData?.icon ?? "") !== ""
+                            visible: entryRow.hasIcon
                             anchors.verticalCenter: parent.verticalCenter
                             width: Services.Theme.traySize
                             height: Services.Theme.traySize
@@ -417,7 +443,7 @@ Rectangle {
                         }
 
                         Text {
-                            width: parent.width - (root.inMenu ? 0 : parent.spacing + Services.Theme.traySize)
+                            width: parent.width - entryRow.leadingWidth
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.labelFor(entryRow.modelData)
                             elide: Text.ElideRight
