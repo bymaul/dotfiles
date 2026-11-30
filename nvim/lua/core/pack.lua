@@ -6,16 +6,7 @@ end
 vim.api.nvim_create_autocmd("PackChanged", {
   callback = function(ev)
     local name, kind = ev.data.spec.name, ev.data.kind
-    if name == "fff" and (kind == "install" or kind == "update") then
-      if not ev.data.active then
-        vim.cmd.packadd "fff"
-      end
-      vim.schedule(function()
-        if pcall(require, "fff.download") then
-          require("fff.download").download_or_build_binary()
-        end
-      end)
-    elseif name == "nvim-treesitter" and (kind == "install" or kind == "update") then
+    if name == "nvim-treesitter" and (kind == "install" or kind == "update") then
       if not ev.data.active then
         vim.cmd.packadd "nvim-treesitter"
       end
@@ -45,7 +36,10 @@ vim.pack.add {
   gh "mason-org/mason.nvim",
   gh "mason-org/mason-lspconfig.nvim",
   gh "WhoIsSethDaniel/mason-tool-installer.nvim",
-  gh "dmtrKovalenko/fff",
+  gh "nvim-lua/plenary.nvim",
+  gh "nvim-telescope/telescope.nvim",
+  gh "nvim-telescope/telescope-ui-select.nvim",
+  { src = gh "nvim-telescope/telescope-fzf-native.nvim", build = "make" },
 }
 
 for _, plug in ipairs(vim.pack.get()) do

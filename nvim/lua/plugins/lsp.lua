@@ -26,6 +26,16 @@ vim.diagnostic.config {
 
 vim.api.nvim_create_autocmd("LspAttach", {
   callback = function(event)
+    local builtin = require "telescope.builtin"
+    local map = function(lhs, rhs, desc)
+      vim.keymap.set("n", lhs, rhs, { buffer = event.buf, desc = desc })
+    end
+    map("gd", builtin.lsp_definitions, "Go to definition")
+    map("grr", builtin.lsp_references, "Go to references")
+    map("gri", builtin.lsp_implementations, "Go to implementation")
+    map("grt", builtin.lsp_type_definitions, "Go to type definition")
+    map("gO", builtin.lsp_document_symbols, "Document symbols")
+
     local client = vim.lsp.get_client_by_id(event.data.client_id)
     if client and client:supports_method("textDocument/documentHighlight", event.buf) then
       local group = vim.api.nvim_create_augroup("custom-lsp-highlight", { clear = false })

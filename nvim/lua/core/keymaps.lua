@@ -4,12 +4,13 @@ local map = vim.keymap.set
 map("n", "<Esc>", "<cmd>nohlsearch<CR>", { desc = "Clear search highlight" })
 map("n", "<leader>w", "<cmd>write<CR>", { desc = "Save file" })
 map("n", "<leader>q", "<cmd>quit<CR>", { desc = "Quit" })
-map("n", "<leader>d", vim.diagnostic.setloclist, { desc = "Diagnostics" })
 
 -- Search
-local fff = require "fff"
-map("n", "<leader>sf", fff.find_files, { desc = "Search Files" })
-map("n", "<leader>sg", fff.live_grep, { desc = "Search Grep" })
+local builtin = require "telescope.builtin"
+map("n", "<leader><leader>", builtin.buffers, { desc = "Search Buffers" })
+map("n", "<leader>sf", builtin.find_files, { desc = "Search Files" })
+map("n", "<leader>sg", builtin.live_grep, { desc = "Search Grep" })
+map("n", "<leader>sd", builtin.diagnostics, { desc = "Search Diagnostics" })
 
 -- Format
 map("n", "<leader>f", function()
