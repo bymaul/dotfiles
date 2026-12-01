@@ -60,18 +60,25 @@ Rectangle {
         spacing: 0
         Text {
             width: parent.width
+            maximumLineCount: 1
             elide: Text.ElideRight
-            text: popup.mprisPlayer?.trackTitle || popup.mprisPlayer?.identity || "Unknown"
+            textFormat: Text.PlainText
+            text: {
+                const identity = Services.Media.cleanLabel(popup.mprisPlayer?.identity);
+                return Services.Media.cleanLabel(popup.mprisPlayer?.trackTitle) || identity || "Unknown";
+            }
             color: Services.Theme.fg
             font.family: Services.Theme.font
             font.pixelSize: Services.Theme.px12
         }
         Text {
             width: parent.width
+            maximumLineCount: 1
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: {
-                const parts = [popup.mprisPlayer?.trackArtist, popup.mprisPlayer?.trackAlbum].filter(s => s);
-                return parts.length > 0 ? parts.join(" · ") : (popup.mprisPlayer?.identity ?? "");
+                const parts = [Services.Media.cleanLabel(popup.mprisPlayer?.trackArtist), Services.Media.cleanLabel(popup.mprisPlayer?.trackAlbum)].filter(s => s !== "");
+                return parts.length > 0 ? parts.join(" · ") : Services.Media.cleanLabel(popup.mprisPlayer?.identity);
             }
             color: Services.Theme.dim
             font.family: Services.Theme.font

@@ -365,14 +365,16 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: mainRoot.lockPlayer != null
                 width: Math.min(implicitWidth, 420)
+                maximumLineCount: 1
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: {
                     const p = mainRoot.lockPlayer;
                     if (p == null)
                         return "";
                     const glyph = (p.isPlaying ?? false) ? "󰐊" : "󰏤";
-                    const title = p.trackTitle || p.identity || "Unknown";
-                    const artist = p.trackArtist || "";
+                    const title = Services.Media.cleanLabel(p.trackTitle) || Services.Media.cleanLabel(p.identity) || "Unknown";
+                    const artist = Services.Media.cleanLabel(p.trackArtist);
                     return glyph + "  " + (artist !== "" ? title + " · " + artist : title);
                 }
                 color: Services.Theme.fg

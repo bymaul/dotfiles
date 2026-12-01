@@ -18,6 +18,9 @@ Singleton {
             return "No device";
         return node.description || node.nickname || node.name || "Unknown device";
     }
+    function cleanLabel(value): string {
+        return String(value ?? "").replace(/\s+/g, " ").trim();
+    }
     function refreshDevices(): void {
         const list = Pipewire.nodes?.values ?? [];
         const previousSinks = media.sinks ?? [];
