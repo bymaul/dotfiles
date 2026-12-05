@@ -325,8 +325,10 @@ BasePopup {
         onTriggered: root.pasteIntoActive()
     }
     function pasteIntoActive(): void {
-        if (!root.validAddress(root.activeAddress))
+        if (!root.validAddress(root.activeAddress)) {
+            Services.Notifs.notify({app: "clipboard", summary: "Copied to clipboard", body: "No target window to paste into", timeout: 5000});
             return;
+        }
         const mods = PasteUtils.pasteMods(root.activeClass);
         Hyprland.dispatch("hl.dsp.send_shortcut({ mods = \"" + mods + "\", key = \"V\", window = \"address:" + root.activeAddress + "\" })");
     }

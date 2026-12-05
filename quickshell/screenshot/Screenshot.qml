@@ -347,6 +347,7 @@ Scope {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
         property bool stillReady: false
         property bool cropArmed: false
+        property int cropGeneration: 0
         property string cropFile: ""
         property string pickMode: "area"
         property rect winRect: Qt.rect(0, 0, 0, 0)
@@ -371,6 +372,9 @@ Scope {
                 focusGrab.active = false;
                 stillReady = false;
                 cropArmed = false;
+                cropGeneration += 1;
+                if (cropFile !== "")
+                    root.removePath(cropFile);
                 cropFile = "";
                 selecting = false;
                 selection = Qt.rect(0, 0, 0, 0);
@@ -406,6 +410,7 @@ Scope {
                 picker.close();
                 return;
             }
+            picker.cropGeneration += 1;
             picker.cropFile = root.runtimeDir + "/qs-screenshot-crop-" + root.stamp() + ".png";
             cropBox.x = r.x;
             cropBox.y = r.y;
@@ -415,8 +420,12 @@ Scope {
             picker.cropArmed = true;
             if (cropImg.status === Image.Ready)
                 picker.doCrop();
-            else
+            else if (cropImg.status === Image.Error) {
+                picker.close();
+                Services.Notifs.notify({app: "screenshot", summary: "Capture failed", body: "Crop image unavailable", timeout: 5000});
+            } else {
                 cropGrab.restart();
+            }
         }
         function doCrop(): void {
             if (!picker.cropArmed)
@@ -426,10 +435,18 @@ Scope {
             const r = picker.normalized;
             const k = root.lastScale;
             const file = picker.cropFile;
+            const gen = picker.cropGeneration;
             cropBox.grabToImage(result => {
                 cropBox.visible = false;
                 picker.cropFile = "";
+                if (gen !== picker.cropGeneration) {
+                    if (file !== "")
+                        root.removePath(file);
+                    return;
+                }
                 if (!result || file === "" || !result.saveToFile(file)) {
+                    if (file !== "")
+                        root.removePath(file);
                     picker.close();
                     Services.Notifs.notify({app: "screenshot", summary: "Capture failed", body: "Empty frame", timeout: 5000});
                     return;
@@ -540,16 +557,28 @@ Scope {
                 asynchronous: true
                 source: picker.stillReady ? "file://" + root.tmpFile : ""
                 onStatusChanged: {
-                    if (status === Image.Ready && picker.cropArmed)
+                    if (status === Image.Ready && picker.cropArmed) {
                         picker.doCrop();
+                    } else if (status === Image.Error && picker.cropArmed) {
+                        picker.cropArmed = false;
+                        cropGrab.stop();
+                        picker.close();
+                        Services.Notifs.notify({app: "screenshot", summary: "Capture failed", body: "Crop image unavailable", timeout: 5000});
+                    }
                 }
             }
         }
         Timer {
             id: cropGrab
-            interval: 250
+            interval: 3000
             repeat: false
-            onTriggered: picker.doCrop()
+            onTriggered: {
+                if (!picker.cropArmed)
+                    return;
+                picker.cropArmed = false;
+                picker.close();
+                Services.Notifs.notify({app: "screenshot", summary: "Capture timed out", body: "Crop image did not load", timeout: 5000});
+            }
         }
         Text {
             anchors {

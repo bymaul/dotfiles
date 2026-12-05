@@ -41,9 +41,11 @@ DeviceListBase {
                     Services.Nmcli.refresh();
             }
         } else if (!wasVisible) {
+            root.connectSeq += 1;
             root.cancelAuth();
         }
     }
+    property int connectSeq: 0
     function activateRow(): void {
         root.activateNetwork(root.selectedNetwork());
     }
@@ -113,16 +115,21 @@ DeviceListBase {
             return;
         if (root.inAuth)
             root.authError = "Connecting…";
+        const seq = ++root.connectSeq;
         Services.Nmcli.connect(ssid, psk, function (ok, msg) {
+            if (seq !== root.connectSeq)
+                return;
             if (ok) {
                 root.authSsid = "";
                 root.authError = "";
                 root.listError = "";
                 field.text = "";
-                if (bar && typeof bar.closePopups === "function")
-                    bar.closePopups();
-                else
-                    root.close();
+                if (root.visible) {
+                    if (bar && typeof bar.closePopups === "function")
+                        bar.closePopups();
+                    else
+                        root.close();
+                }
             } else if (root.authSsid !== "") {
                 root.authError = msg;
                 field.selectAll();

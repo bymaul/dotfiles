@@ -14,6 +14,10 @@ PopupWindow {
     function reanchor(newWindow): void {
         if (!newWindow || base.anchor.window === newWindow)
             return;
+        if (base.pendingAnchor !== null) {
+            base.pendingAnchor = newWindow;
+            return;
+        }
         if (!base.visible) {
             base.anchor.window = newWindow;
             return;
