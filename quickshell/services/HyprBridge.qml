@@ -199,11 +199,18 @@ Singleton {
         function onRawEvent(event) {
             const n = event?.name ?? "";
             const relevant = ["fullscreen", "workspace", "special", "openwindow", "closewindow", "movewindow", "focused"];
-            if (relevant.some(k => n.indexOf(k) >= 0)) {
-                Hyprland.refreshToplevels();
-                Hyprland.refreshMonitors();
-                Hyprland.refreshWorkspaces();
-            }
+            if (relevant.some(k => n.indexOf(k) >= 0))
+                refreshDebounce.restart();
+        }
+    }
+    Timer {
+        id: refreshDebounce
+        interval: 100
+        repeat: false
+        onTriggered: {
+            Hyprland.refreshToplevels();
+            Hyprland.refreshMonitors();
+            Hyprland.refreshWorkspaces();
         }
     }
     Component.onCompleted: {
