@@ -10,6 +10,9 @@ BasePopup {
     implicitHeight: Services.Theme.popupPadding * 2 + card.contentHeight
     property bool focusInput: false
     property int cursor: 0
+    property string selectedSection: "outVolume"
+    property string selectedSinkId: ""
+    property string selectedSourceId: ""
 
     readonly property var sinks: Services.Media.sinks
     readonly property var sources: Services.Media.sources
@@ -40,6 +43,35 @@ BasePopup {
         if (root.stopCount <= 0)
             return;
         root.cursor = Services.Theme.clamp(root.cursor + dir, 0, root.stopCount - 1);
+        root.rememberSelection();
+        root.revealCursor();
+    }
+    function rememberSelection(): void {
+        if (root.outDeviceCursor >= 0) {
+            root.selectedSinkId = root.sinks[root.outDeviceCursor]?.id ?? "";
+            root.selectedSection = "sink";
+        } else if (root.inDeviceCursor >= 0) {
+            root.selectedSourceId = root.sources[root.inDeviceCursor]?.id ?? "";
+            root.selectedSection = "source";
+        } else if (root.onInVolume) {
+            root.selectedSection = "inVolume";
+        } else {
+            root.selectedSection = "outVolume";
+        }
+    }
+    function restoreSelection(): void {
+        if (root.selectedSection === "sink") {
+            const i = root.sinks.findIndex(n => n && n.id === root.selectedSinkId);
+            root.cursor = i >= 0 ? i + 1 : 0;
+        } else if (root.selectedSection === "source") {
+            const i = root.sources.findIndex(n => n && n.id === root.selectedSourceId);
+            root.cursor = i >= 0 ? root.inVolumeStop + 1 + i : root.inVolumeStop;
+        } else if (root.selectedSection === "inVolume") {
+            root.cursor = root.inVolumeStop;
+        } else {
+            root.cursor = 0;
+        }
+        root.cursor = Services.Theme.clamp(root.cursor, 0, Math.max(0, root.stopCount - 1));
         root.revealCursor();
     }
     function revealCursor(): void {
@@ -77,10 +109,12 @@ BasePopup {
     }
     function selectOutDevice(index: int): void {
         root.cursor = index + 1;
+        root.rememberSelection();
         root.activate();
     }
     function selectInDevice(index: int): void {
         root.cursor = root.inVolumeStop + 1 + index;
+        root.rememberSelection();
         root.activate();
     }
     function toggleOutMute(): void {
@@ -92,13 +126,11 @@ BasePopup {
     onVisibleChanged: {
         if (visible && !wasVisible) {
             root.cursor = root.focusInput ? root.inVolumeStop : 0;
+            root.rememberSelection();
             Qt.callLater(root.revealCursor);
         }
     }
-    onStopCountChanged: {
-        if (root.cursor >= root.stopCount)
-            root.cursor = Math.max(0, root.stopCount - 1);
-    }
+    onStopCountChanged: root.restoreSelection()
     Shortcut { sequence: "j"; enabled: root.visible; onActivated: root.moveCursor(1) }
     Shortcut { sequence: "k"; enabled: root.visible; onActivated: root.moveCursor(-1) }
     Shortcut { sequence: "Down"; enabled: root.visible; onActivated: root.moveCursor(1) }

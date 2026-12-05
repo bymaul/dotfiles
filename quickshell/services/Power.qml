@@ -332,7 +332,14 @@ Singleton {
         onTriggered: {
             if (power.lidStatePath !== "")
                 lidState.reload();
-            else if (!lidDiscover.running)
+        }
+    }
+    Timer {
+        id: lidRetry
+        interval: 30000
+        repeat: false
+        onTriggered: {
+            if (power.lidStatePath === "" && !lidDiscover.running)
                 lidDiscover.running = true;
         }
     }
@@ -346,11 +353,14 @@ Singleton {
                 power.lidPresent = false;
                 return;
             }
+            lidRetry.stop();
             power.lidPresent = true;
             power.lidClosed = t.includes("closed");
         }
         onLoadFailed: {
             power.lidPresent = false;
+            power.lidStatePath = "";
+            lidRetry.restart();
         }
     }
     Process {

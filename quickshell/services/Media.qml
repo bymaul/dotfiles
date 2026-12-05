@@ -238,6 +238,8 @@ Singleton {
         media.transport("previous", target);
     }
     property int pendingBrightness: -1
+    property int queuedBrightness: -1
+    property double brightnessErrorAt: 0
     function setBrightness(pct: real, quiet: bool): void {
         const clamped = Math.round(Theme.clamp(pct, Theme.brightnessMin, 100));
         media.brightness = clamped;
@@ -258,9 +260,16 @@ Singleton {
                 return;
             const v = media.pendingBrightness;
             media.pendingBrightness = -1;
-            Quickshell.execDetached(["brightnessctl", "set", v + "%"]);
-            brightnessConfirm.restart();
+            if (brightnessSet.running) {
+                media.queuedBrightness = v;
+                return;
+            }
+            media.applyBrightness(v);
         }
+    }
+    function applyBrightness(v: int): void {
+        brightnessSet.command = ["timeout", "3", "brightnessctl", "set", v + "%"];
+        brightnessSet.running = true;
     }
     Timer {
         id: brightnessConfirm
@@ -309,6 +318,23 @@ Singleton {
             brightnessProbe.running = true;
     }
     Process {
+        id: brightnessSet
+        onExited: exitCode => {
+            if (exitCode !== 0 && Date.now() - media.brightnessErrorAt > 5000) {
+                media.brightnessErrorAt = Date.now();
+                const body = exitCode === 124 ? "brightnessctl did not respond" : exitCode === 127 ? "brightnessctl is not installed" : "Check display permissions";
+                media.osd({app: "brightness", summary: "Brightness failed", body: body, syncId: "brightness-error", timeout: 5000});
+            }
+            if (media.queuedBrightness >= 0) {
+                const next = media.queuedBrightness;
+                media.queuedBrightness = -1;
+                media.applyBrightness(next);
+                return;
+            }
+            brightnessConfirm.restart();
+        }
+    }
+    Process {
         id: brightnessProbe
         command: ["brightnessctl", "-m"]
         onRunningChanged: {
@@ -319,7 +345,7 @@ Singleton {
         }
         stdout: StdioCollector {
             onStreamFinished: {
-                if (media.pendingBrightness >= 0)
+                if (media.pendingBrightness >= 0 || media.queuedBrightness >= 0)
                     return;
                 const lines = String(text ?? "").split("\n").map(l => l.trim()).filter(l => l !== "");
                 const line = lines.find(l => l.includes(",backlight,")) ?? lines[0] ?? "";
