@@ -221,6 +221,24 @@ Scope {
         stdout: StdioCollector {
             onStreamFinished: root.parseFaillock(text)
         }
+        onRunningChanged: {
+            if (failProbe.running)
+                failProbeTimeout.restart();
+            else
+                failProbeTimeout.stop();
+        }
+    }
+    Timer {
+        id: failProbeTimeout
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (!failProbe.running)
+                return;
+            failProbe.running = false;
+            root.faillockInfo = "";
+            console.warn("quickshell: faillock probe timed out");
+        }
     }
     function lockoutDelayMs(): int {
         // Gentle backoff after 5 failures: 1s, 2s, 4s, then 8s.

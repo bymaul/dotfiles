@@ -414,7 +414,7 @@ Singleton {
     }
     Timer {
         id: maintTimer
-        interval: 30000
+        interval: 60000
         repeat: true
         running: true
         onTriggered: {

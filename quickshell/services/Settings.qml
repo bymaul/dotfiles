@@ -207,7 +207,7 @@ Singleton {
     function applyLidSwitch(v: string): void {
         if (!["suspend", "lock", "ignore"].includes(v))
             return;
-        lidApply.command = ["sh", "-c", 'for c in "$HOME/.local/bin/qs-power-logind" "$HOME/dotfiles/bin/qs-power-logind"; do [ -x "$c" ] && exec pkexec "$c" --install "$1"; done; exit 99', "qs", v];
+        lidApply.command = ["timeout", "60", "sh", "-c", 'for c in "$HOME/.local/bin/qs-power-logind" "$HOME/dotfiles/bin/qs-power-logind"; do [ -x "$c" ] && exec pkexec "$c" --install "$1"; done; exit 99', "qs", v];
         lidApply.running = true;
     }
     function setPowerProfileOnBattery(v: string): void {

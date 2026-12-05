@@ -129,6 +129,9 @@ Item {
             leftMargin: root.leftItem ? Services.Theme.titleMargin : Services.Theme.barMargin
             verticalCenter: parent.verticalCenter
         }
+        function capTitle(v): string {
+            return String(v ?? "").slice(0, 200);
+        }
         readonly property string activeTitle: {
             const active = ToplevelManager.activeToplevel;
             if (!active || !active.activated)
@@ -136,7 +139,7 @@ Item {
             if (Services.HyprBridge.isSpecialWorkspace(Services.HyprBridge.hyprWorkspaceFor(active)))
                 return "";
             if ((active.screens ?? []).some(s => s && s.name === root.screenName))
-                return active.title ?? "";
+                return root.capTitle(active.title ?? "");
             return "";
         }
         readonly property string specialTag: {
@@ -152,7 +155,7 @@ Item {
                 return "";
             if (hw.name !== Services.HyprBridge.specialFullName(root.screenName))
                 return "";
-            return ht.title ?? "";
+            return root.capTitle(ht.title ?? "");
         }
         text: {
             if (root.specialTag === "")

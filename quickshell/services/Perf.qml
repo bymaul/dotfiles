@@ -15,6 +15,7 @@ Singleton {
     property real cpuTotal: 0
     property real cpuIdle: 0
     property bool suspended: false
+    property double sensorWarnAt: 0
     function parseStat(text: string): void {
         const line = String(text ?? "").split("\n").find(l => l.startsWith("cpu "));
         if (!line)
@@ -114,6 +115,26 @@ Singleton {
         command: ["sh", "-c", "cpu=\"\"; gpu=\"\"; cf=\"\"; gf=\"\"; isnum() { case \"$1\" in \"\"|*[!0-9]*) return 1;; *) return 0;; esac; }; for d in /sys/class/hwmon/hwmon*; do [ -f \"$d/name\" ] || continue; n=$(cat \"$d/name\" 2>/dev/null); case \"$n\" in k10temp|coretemp|zenpower|k8temp|cpu_thermal) m=$(cat \"$d\"/temp*_input 2>/dev/null | sort -nr 2>/dev/null | head -1); isnum \"$m\" || m=\"\"; if [ -n \"$m\" ]; then if [ -z \"$cpu\" ] || [ \"$m\" -gt \"$cpu\" ]; then cpu=\"$m\"; fi; fi;; amdgpu|nvidia|nouveau|i915) m=$(cat \"$d\"/temp*_input 2>/dev/null | sort -nr 2>/dev/null | head -1); isnum \"$m\" || m=\"\"; if [ -n \"$m\" ]; then gpu=\"$m\"; fi;; asus*) for i in 1 2 3 4; do [ -f \"$d/fan${i}_input\" ] || continue; lbl=$(cat \"$d/fan${i}_label\" 2>/dev/null); val=$(cat \"$d/fan${i}_input\" 2>/dev/null); isnum \"$val\" || val=\"\"; [ -n \"$val\" ] || continue; case \"$lbl\" in *cpu*|*CPU*) cf=\"$val\";; *gpu*|*GPU*) gf=\"$val\";; *) if [ -z \"$cf\" ]; then cf=\"$val\"; elif [ -z \"$gf\" ]; then gf=\"$val\"; fi;; esac; done;; esac; done; if [ -z \"$cpu\" ]; then for d in /sys/class/hwmon/hwmon*; do if [ \"$(cat \"$d/name\" 2>/dev/null)\" = \"acpitz\" ]; then cpu=$(cat \"$d/temp1_input\" 2>/dev/null); break; fi; done; fi; isnum \"$cpu\" || cpu=\"-1\"; isnum \"$gpu\" || gpu=\"-1\"; isnum \"$cf\" || cf=\"-1\"; isnum \"$gf\" || gf=\"-1\"; echo \"$cpu $gpu $cf $gf\""]
         stdout: StdioCollector {
             onStreamFinished: perf.parseSensors(text)
+        }
+        onRunningChanged: {
+            if (sensorProc.running)
+                sensorTimeout.restart();
+            else
+                sensorTimeout.stop();
+        }
+    }
+    Timer {
+        id: sensorTimeout
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (!sensorProc.running)
+                return;
+            sensorProc.running = false;
+            if (Date.now() - perf.sensorWarnAt > 60000) {
+                perf.sensorWarnAt = Date.now();
+                console.warn("quickshell: sensor probe timed out");
+            }
         }
     }
 }

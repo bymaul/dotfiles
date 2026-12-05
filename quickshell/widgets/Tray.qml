@@ -47,7 +47,7 @@ Row {
                             item.activate();
                         else if (item.hasMenu)
                             menuAnchor.open();
-                        else
+                        else if (typeof item.secondaryActivate === "function")
                             item.secondaryActivate();
                     } catch (_) {}
                 }

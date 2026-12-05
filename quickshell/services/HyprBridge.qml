@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Wayland
 
 Singleton {
     id: bridge
@@ -195,7 +194,6 @@ Singleton {
     function isAnyFullscreen(name: string): bool {
         return bridge.isFullscreen(name) || bridge.isSpecialFullscreen(name);
     }
-    readonly property bool anyWlrFullscreen: (ToplevelManager.toplevels?.values ?? []).some(t => t && t.fullscreen === true)
     Connections {
         target: Hyprland
         function onRawEvent(event) {
@@ -206,15 +204,6 @@ Singleton {
                 Hyprland.refreshMonitors();
                 Hyprland.refreshWorkspaces();
             }
-        }
-    }
-    Timer {
-        interval: 1500
-        running: bridge.anyWlrFullscreen
-        repeat: true
-        onTriggered: {
-            Hyprland.refreshToplevels();
-            Hyprland.refreshMonitors();
         }
     }
     Component.onCompleted: {

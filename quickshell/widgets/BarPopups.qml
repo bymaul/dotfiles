@@ -135,8 +135,11 @@ Item {
         if (root.pickerActive)
             return;
         const target = root.popupByName(root.pendingOpen);
-        if (!target)
+        if (!target) {
+            root.pendingOpen = "";
+            root.pendingReturnTo = null;
             return;
+        }
         const back = root.pendingReturnTo;
         root.pendingOpen = "";
         root.pendingReturnTo = null;
