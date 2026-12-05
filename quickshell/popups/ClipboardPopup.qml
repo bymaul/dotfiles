@@ -81,6 +81,7 @@ BasePopup {
         wipeConfirm = false;
         wipeChoice = 1;
         focusProbe.running = true;
+        focusTimeout.restart();
         listProbe.running = true;
     }
     function parseHistory(text: string): void {
@@ -341,6 +342,19 @@ BasePopup {
                 root.activeAddress = r.address;
                 root.activeClass = r.winClass;
             }
+        }
+        onExited: focusTimeout.stop()
+    }
+    Timer {
+        id: focusTimeout
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (!focusProbe.running)
+                return;
+            focusProbe.running = false;
+            root.activeAddress = "";
+            root.activeClass = "";
         }
     }
     Process {

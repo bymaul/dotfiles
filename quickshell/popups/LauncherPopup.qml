@@ -168,7 +168,7 @@ BasePopup {
             delete root.historyCounts[k];
     }
     function writeCommand(lines: var, append: bool): var {
-        return ["sh", "-c", 'mkdir -p "$(dirname "$2")"; printf "%s\\n" "$1" ' + (append ? ">>" : ">") + ' "$2"', "qs", lines.join("\n"), root.historyFile];
+        return ["timeout", "10", "sh", "-c", 'mkdir -p "$(dirname "$2")"; printf "%s\\n" "$1" ' + (append ? ">>" : ">") + ' "$2"', "qs", lines.join("\n"), root.historyFile];
     }
     function appendLines(lines: var): void {
         for (const l of lines)
@@ -210,7 +210,7 @@ BasePopup {
     }
     Process {
         id: historyReader
-        command: ["sh", "-c", 'tail -n 2000 "$1" 2>/dev/null || cat "$1" 2>/dev/null', "qs", root.historyFile]
+        command: ["timeout", "5", "sh", "-c", 'tail -n 2000 "$1" 2>/dev/null || cat "$1" 2>/dev/null', "qs", root.historyFile]
         stdout: StdioCollector {
             onStreamFinished: {
                 const counts = root.historyCounts;

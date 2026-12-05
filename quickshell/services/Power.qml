@@ -365,7 +365,7 @@ Singleton {
     }
     Process {
         id: lidDiscover
-        command: ["sh", "-c", "for f in /proc/acpi/button/lid/*/state; do [ -r \"$f\" ] && echo \"$f\" && exit 0; done; echo missing"]
+        command: ["timeout", "5", "sh", "-c", "for f in /proc/acpi/button/lid/*/state; do [ -r \"$f\" ] && echo \"$f\" && exit 0; done; echo missing"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const p = text.trim().split("\n").filter(s => s !== "")[0] ?? "";
@@ -391,7 +391,7 @@ Singleton {
     }
     Process {
         id: inhibCheck
-        command: ["sh", "-c", "systemd-inhibit --list --no-legend 2>/dev/null | grep -i xfce || exit 1"]
+        command: ["timeout", "5", "sh", "-c", "systemd-inhibit --list --no-legend 2>/dev/null | grep -i xfce || exit 1"]
         onExited: exitCode => {
             power.xfceBlocking = exitCode === 0;
         }
@@ -462,7 +462,7 @@ Singleton {
     }
     Process {
         id: ppProbe
-        command: ["sh", "-c", "command -v powerprofilesctl >/dev/null && exit 0; test -f /usr/share/dbus-1/system-services/org.freedesktop.UPower.PowerProfiles.service"]
+        command: ["timeout", "5", "sh", "-c", "command -v powerprofilesctl >/dev/null && exit 0; test -f /usr/share/dbus-1/system-services/org.freedesktop.UPower.PowerProfiles.service"]
         onExited: exitCode => {
             power.profilesAvailable = exitCode === 0;
             if (exitCode === 0) {
@@ -486,7 +486,7 @@ Singleton {
     property bool hasLogind: true
     Process {
         id: logindProbe
-        command: ["sh", "-c", "command -v loginctl >/dev/null && command -v systemctl >/dev/null"]
+        command: ["timeout", "5", "sh", "-c", "command -v loginctl >/dev/null && command -v systemctl >/dev/null"]
         onExited: exitCode => {
             power.hasLogind = exitCode === 0;
         }
@@ -601,7 +601,7 @@ Singleton {
     }
     Process {
         id: asusProbe
-        command: ["sh", "-c", "command -v asusctl >/dev/null"]
+        command: ["timeout", "5", "sh", "-c", "command -v asusctl >/dev/null"]
         onExited: exitCode => {
             power.asusHasAsusctl = exitCode === 0;
             if (exitCode !== 0)
