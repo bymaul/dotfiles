@@ -33,20 +33,21 @@ BasePopup {
     property var entries: []
     property int pendingIndex: 0
     property var deleteQueue: []
+    property bool deleteTimedOut: false
     property string activeAddress: ""
     property string activeClass: ""
     property bool wipeConfirm: false
     property int wipeChoice: 1
     readonly property string runtimeDir: {
         const r = Quickshell.env("XDG_RUNTIME_DIR") ?? "";
-        if (r !== "")
-            return r;
         const home = Quickshell.env("HOME") ?? "";
+        if (r !== "")
+            return r + "/quickshell";
         if (home !== "")
-            return home + "/.cache";
-        return "/tmp";
+            return home + "/.cache/quickshell";
+        return "";
     }
-    property string thumbDir: root.runtimeDir + "/qs-cliphist-thumbs"
+    property string thumbDir: root.runtimeDir === "" ? "" : root.runtimeDir + "/qs-cliphist-thumbs"
     property var thumbs: ({})
     property bool thumbPending: false
     function validId(id: string): bool {
@@ -130,6 +131,8 @@ BasePopup {
         root.requestThumbs();
     }
     function requestThumbs(): void {
+        if (root.thumbDir === "")
+            return;
         if (thumbProbe.running) {
             root.thumbPending = true;
             return;
@@ -142,8 +145,9 @@ BasePopup {
         }
         if (lines.length === 0)
             return;
-        thumbProbe.command = ["sh", "-c", 'dir="$1"; shift; mkdir -p "$dir"; for line in "$@"; do id=$(printf "%s" "$line" | cut -f1); f="$dir/$id.png"; if [ ! -s "$f" ]; then printf "%s\\n" "$line" | cliphist decode > "$f" 2>/dev/null; fi; if [ -s "$f" ]; then printf "%s\\t%s\\n" "$id" "$f"; fi; done', "qs", root.thumbDir].concat(lines);
+        thumbProbe.command = ["sh", "-c", 'dir="$1"; shift; mkdir -p "$dir"; chmod 700 "$dir"; for line in "$@"; do id=$(printf "%s" "$line" | cut -f1); f="$dir/$id.png"; if [ ! -s "$f" ]; then printf "%s\\n" "$line" | cliphist decode > "$f" 2>/dev/null; fi; if [ -s "$f" ]; then printf "%s\\t%s\\n" "$id" "$f"; fi; done', "qs", root.thumbDir].concat(lines);
         thumbProbe.running = true;
+        thumbTimeout.restart();
     }
     function applyThumbs(text: string): void {
         const next = Object.assign({}, root.thumbs);
@@ -188,7 +192,8 @@ BasePopup {
         root.wipeConfirm = false;
         root.deleteQueue.push(entry.line);
         if (entry.id !== undefined && entry.id !== "" && root.validId(entry.id)) {
-            Quickshell.execDetached(["rm", "-f", root.thumbDir + "/" + entry.id + ".png"]);
+            if (root.thumbDir !== "")
+                Quickshell.execDetached(["rm", "-f", root.thumbDir + "/" + entry.id + ".png"]);
             if (root.thumbs[entry.id]) {
                 const next = Object.assign({}, root.thumbs);
                 delete next[entry.id];
@@ -202,6 +207,7 @@ BasePopup {
             return;
         deleteProbe.command = ["sh", "-c", 'printf "%s\\n" "$1" | cliphist delete', "qs", root.deleteQueue[0]];
         deleteProbe.running = true;
+        deleteTimeout.restart();
     }
     function requestWipe(): void {
         root.wipeConfirm = true;
@@ -251,15 +257,36 @@ BasePopup {
     Process {
         id: deleteProbe
         onExited: exitCode => {
-            if (exitCode !== 0) {
-                listProbe.running = true;
+            deleteTimeout.stop();
+            if (root.deleteTimedOut) {
+                root.deleteTimedOut = false;
                 return;
             }
             root.deleteQueue.shift();
+            if (exitCode !== 0) {
+                root.deleteQueue = [];
+                Services.Notifs.notify({app: "clipboard", summary: "Delete failed", body: "cliphist delete failed", timeout: 5000});
+                listProbe.running = true;
+                return;
+            }
             if (root.deleteQueue.length > 0)
                 root.runNextDelete();
             else
                 listProbe.running = true;
+        }
+    }
+    Timer {
+        id: deleteTimeout
+        interval: 8000
+        repeat: false
+        onTriggered: {
+            if (!deleteProbe.running)
+                return;
+            root.deleteTimedOut = true;
+            deleteProbe.running = false;
+            root.deleteQueue = [];
+            Services.Notifs.notify({app: "clipboard", summary: "Delete timed out", body: "cliphist delete hung", timeout: 5000});
+            listProbe.running = true;
         }
     }
     Process {
@@ -342,10 +369,23 @@ BasePopup {
             onStreamFinished: root.applyThumbs(text)
         }
         onExited: {
+            thumbTimeout.stop();
             if (root.thumbPending) {
                 root.thumbPending = false;
                 root.requestThumbs();
             }
+        }
+    }
+    Timer {
+        id: thumbTimeout
+        interval: 8000
+        repeat: false
+        onTriggered: {
+            if (!thumbProbe.running)
+                return;
+            thumbProbe.running = false;
+            root.thumbPending = false;
+            Services.Notifs.notify({app: "clipboard", summary: "Thumbnails timed out", body: "cliphist decode hung", timeout: 5000});
         }
     }
     PopupCard {

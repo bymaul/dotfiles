@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Networking
 
 Singleton {
     id: nmcli
@@ -13,10 +14,13 @@ Singleton {
     property var connected: null
     property string pendingSsid: ""
     property string busySsid: ""
+    property string error: ""
+    property var pendingNetwork: null
 
     property var _knownNames: []
     property var _rows: []
     property bool _refreshBusy: false
+    property string _refreshError: ""
     property var _connectCb: null
     property string _connectErr: ""
     property int _pollCount: 0
@@ -171,12 +175,14 @@ Singleton {
         nmcli._refreshBusy = false;
         nmcli.scanning = pollTimer.running;
         nmcli.refreshing = false;
+        nmcli.error = nmcli._refreshError;
     }
     function refresh(): void {
         if (nmcli._refreshBusy)
             return;
         nmcli._refreshBusy = true;
         nmcli.refreshing = true;
+        nmcli._refreshError = "";
         watchdog.restart();
         devProc.running = true;
     }
@@ -207,17 +213,91 @@ Singleton {
         nmcli.scanning = true;
         pollTimer.restart();
     }
+    function networkFor(ssid: string): var {
+        if (typeof ssid !== "string" || ssid === "")
+            return null;
+        const devices = Networking.devices?.values ?? [];
+        for (const dev of devices) {
+            if (!dev || dev.type !== DeviceType.Wifi)
+                continue;
+            const nets = dev.networks?.values ?? [];
+            const hit = nets.find(n => n && n.name === ssid);
+            if (hit)
+                return hit;
+        }
+        return null;
+    }
+    function mapNetError(reason): string {
+        if (reason === ConnectionFailReason.NoSecrets)
+            return "Wrong password, try again";
+        if (reason === ConnectionFailReason.WifiAuthTimeout)
+            return "Timed out - try again";
+        if (reason === ConnectionFailReason.WifiNetworkLost)
+            return "Network gone - press s to rescan";
+        return "Connection failed - try again";
+    }
+    function finishPendingConnect(ok: bool, msg: string): void {
+        const cb = nmcli._connectCb;
+        nmcli._connectCb = null;
+        nmcli.pendingSsid = "";
+        nmcli.busySsid = "";
+        nmcli.pendingNetwork = null;
+        connectTimeout.stop();
+        if (cb)
+            cb(ok, msg);
+        nmcli.refresh();
+    }
+    function failPendingConnect(msg: string): void {
+        nmcli.finishPendingConnect(false, msg);
+    }
     function connect(ssid: string, password: string, onDone): void {
         if (nmcli.pendingSsid !== "" || !ssid)
             return;
+        if (typeof ssid !== "string" || ssid.length > 128 || /[\x00-\x1F\x7F]/.test(ssid)) {
+            if (typeof onDone === "function")
+                onDone(false, "Invalid network name");
+            return;
+        }
+        const psk = String(password ?? "");
+        const net = nmcli.networkFor(ssid);
+        if (net) {
+            if (net.connected) {
+                if (typeof onDone === "function")
+                    onDone(true, "");
+                return;
+            }
+            nmcli.pendingSsid = ssid;
+            nmcli.busySsid = ssid;
+            nmcli._connectCb = (typeof onDone === "function") ? onDone : null;
+            nmcli._connectErr = "";
+            nmcli.pendingNetwork = net;
+            connectTimeout.restart();
+            try {
+                if (psk !== "")
+                    net.connectWithPsk(psk);
+                else
+                    net.connect();
+            } catch (_) {
+                nmcli.failPendingConnect("Connection failed - try again");
+            }
+            return;
+        }
+        if (psk !== "") {
+            if (typeof onDone === "function")
+                onDone(false, "Network not ready - rescan and try again");
+            return;
+        }
+        if (ssid.startsWith("-")) {
+            if (typeof onDone === "function")
+                onDone(false, "Invalid network name");
+            return;
+        }
         nmcli.pendingSsid = ssid;
         nmcli.busySsid = ssid;
         nmcli._connectCb = (typeof onDone === "function") ? onDone : null;
         nmcli._connectErr = "";
-        const cmd = ["timeout", "25", "nmcli", "device", "wifi", "connect", ssid];
-        if (String(password ?? "") !== "")
-            cmd.push("password", String(password));
-        connectProc.command = cmd;
+        nmcli.pendingNetwork = null;
+        connectProc.command = ["timeout", "25", "nmcli", "device", "wifi", "connect", ssid];
         connectProc.running = true;
         watchdog.restart();
     }
@@ -225,6 +305,11 @@ Singleton {
         if (nmcli.iface === "") {
             if (typeof onDone === "function")
                 onDone(false, "No Wi-Fi device");
+            return;
+        }
+        if (!/^[A-Za-z0-9._-]+$/.test(nmcli.iface)) {
+            if (typeof onDone === "function")
+                onDone(false, "Invalid Wi-Fi device");
             return;
         }
         nmcli._userDisconnect = true;
@@ -238,6 +323,25 @@ Singleton {
     function forget(ssid: string, onDone): void {
         if (!ssid)
             return;
+        const net = nmcli.networkFor(ssid);
+        if (net) {
+            try {
+                net.forget();
+            } catch (_) {
+                if (typeof onDone === "function")
+                    onDone(false, "Delete failed - try again");
+                return;
+            }
+            if (typeof onDone === "function")
+                onDone(true, "");
+            refreshSoon.restart();
+            return;
+        }
+        if (typeof ssid !== "string" || ssid.length > 128 || ssid.startsWith("-") || /[\x00-\x1F\x7F]/.test(ssid)) {
+            if (typeof onDone === "function")
+                onDone(false, "Invalid network name");
+            return;
+        }
         nmcli._delCb = (typeof onDone === "function") ? onDone : null;
         nmcli._delErr = "";
         delProc.command = ["timeout", "10", "nmcli", "connection", "delete", ssid];
@@ -251,6 +355,35 @@ Singleton {
         onoffProc.command = ["timeout", "10", "nmcli", "radio", "wifi", on ? "on" : "off"];
         onoffProc.running = true;
         watchdog.restart();
+    }
+    Connections {
+        target: nmcli.pendingNetwork
+        function onConnectionFailed(reason): void {
+            if (nmcli.pendingSsid === "")
+                return;
+            nmcli.failPendingConnect(nmcli.mapNetError(reason));
+        }
+        function onConnectedChanged(): void {
+            if (nmcli.pendingSsid === "" || !nmcli.pendingNetwork)
+                return;
+            if (nmcli.pendingNetwork.connected)
+                nmcli.finishPendingConnect(true, "");
+        }
+    }
+    Timer {
+        id: connectTimeout
+        interval: 25000
+        repeat: false
+        onTriggered: {
+            if (nmcli.pendingSsid !== "")
+                nmcli.failPendingConnect("Timed out - try again");
+        }
+    }
+    Timer {
+        id: refreshSoon
+        interval: 500
+        repeat: false
+        onTriggered: nmcli.refresh()
     }
     onConnectedChanged: {
         if (nmcli.connected) {
@@ -321,6 +454,8 @@ Singleton {
                 cb(false, "Timed out - try again");
             nmcli.pendingSsid = "";
             nmcli.busySsid = "";
+            nmcli.pendingNetwork = null;
+            connectTimeout.stop();
             nmcli._downCb = null;
             nmcli._delCb = null;
             nmcli._radioCb = null;
@@ -328,6 +463,8 @@ Singleton {
             nmcli._reconnectAttempts = 0;
             nmcli._pollCount = 0;
             pollTimer.stop();
+            if (nmcli._refreshError === "")
+                nmcli._refreshError = "Wi-Fi refresh timed out";
             nmcli.finishRefresh();
         }
     }
@@ -337,27 +474,31 @@ Singleton {
         stdout: StdioCollector {
             id: devOut
         }
-        onExited: {
-            let iface = "";
-            let wired = null;
-            const lines = devOut.text.split("\n");
-            for (let i = 0; i < lines.length; i++) {
-                const f = nmcli.splitFields(lines[i].replace(/\r$/, ""));
-                if (f.length < 3)
-                    continue;
-                const type = f[1].trim();
-                const name = f[0].trim();
-                const state = f[2].trim();
-                if (name === "")
-                    continue;
-                if (type === "wifi" && iface === "")
-                    iface = name;
-                else if ((type === "ethernet" || type === "wired") && wired === null)
-                    wired = { name: name, state: state, connected: state === "connected" };
+        onExited: exitCode => {
+            if (exitCode === 0 && devOut.text.trim() !== "") {
+                let iface = "";
+                let wired = null;
+                const lines = devOut.text.split("\n");
+                for (let i = 0; i < lines.length; i++) {
+                    const f = nmcli.splitFields(lines[i].replace(/\r$/, ""));
+                    if (f.length < 3)
+                        continue;
+                    const type = f[1].trim();
+                    const name = f[0].trim();
+                    const state = f[2].trim();
+                    if (name === "")
+                        continue;
+                    if (type === "wifi" && iface === "")
+                        iface = name;
+                    else if ((type === "ethernet" || type === "wired") && wired === null)
+                        wired = { name: name, state: state, connected: state === "connected" };
+                }
+                nmcli.iface = iface;
+                nmcli.wiredDevice = wired;
+                nmcli.wiredConnected = wired !== null && wired.connected;
+            } else {
+                nmcli._refreshError = "Wi-Fi status unavailable";
             }
-            nmcli.iface = iface;
-            nmcli.wiredDevice = wired;
-            nmcli.wiredConnected = wired !== null && wired.connected;
             radioProc.running = true;
         }
     }
@@ -367,8 +508,11 @@ Singleton {
         stdout: StdioCollector {
             id: radioOut
         }
-        onExited: {
-            nmcli.wifiEnabled = radioOut.text.trim() === "enabled";
+        onExited: exitCode => {
+            if (exitCode === 0 && radioOut.text.trim() !== "")
+                nmcli.wifiEnabled = radioOut.text.trim() === "enabled";
+            else if (nmcli._refreshError === "")
+                nmcli._refreshError = "Wi-Fi radio state unavailable";
             listProc.running = true;
         }
     }
@@ -378,8 +522,11 @@ Singleton {
         stdout: StdioCollector {
             id: listOut
         }
-        onExited: {
-            nmcli._rows = nmcli.parseWifiList(listOut.text);
+        onExited: exitCode => {
+            if (exitCode === 0 && listOut.text.trim() !== "")
+                nmcli._rows = nmcli.parseWifiList(listOut.text);
+            else if (nmcli._refreshError === "")
+                nmcli._refreshError = "Network list unavailable";
             profProc.running = true;
         }
     }
@@ -389,8 +536,11 @@ Singleton {
         stdout: StdioCollector {
             id: profOut
         }
-        onExited: {
-            nmcli._knownNames = nmcli.parseProfiles(profOut.text);
+        onExited: exitCode => {
+            if (exitCode === 0 && profOut.text.trim() !== "")
+                nmcli._knownNames = nmcli.parseProfiles(profOut.text);
+            else if (nmcli._refreshError === "")
+                nmcli._refreshError = "Known networks unavailable";
             connProc.running = true;
         }
     }
@@ -400,18 +550,24 @@ Singleton {
         stdout: StdioCollector {
             id: connOut
         }
-        onExited: {
-            const s = String(connOut.text ?? "").trim().toLowerCase();
-            if (s === "none")
-                nmcli.connectivityState = "none";
-            else if (s === "portal")
-                nmcli.connectivityState = "portal";
-            else if (s === "limited")
-                nmcli.connectivityState = "limited";
-            else if (s === "full")
-                nmcli.connectivityState = "full";
-            else
+        onExited: exitCode => {
+            if (exitCode === 0 && connOut.text.trim() !== "") {
+                const s = String(connOut.text ?? "").trim().toLowerCase();
+                if (s === "none")
+                    nmcli.connectivityState = "none";
+                else if (s === "portal")
+                    nmcli.connectivityState = "portal";
+                else if (s === "limited")
+                    nmcli.connectivityState = "limited";
+                else if (s === "full")
+                    nmcli.connectivityState = "full";
+                else
+                    nmcli.connectivityState = "unknown";
+            } else {
+                if (nmcli._refreshError === "")
+                    nmcli._refreshError = "Connectivity unavailable";
                 nmcli.connectivityState = "unknown";
+            }
             nmcli.publish();
             nmcli.finishRefresh();
         }

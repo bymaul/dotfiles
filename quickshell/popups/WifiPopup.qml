@@ -50,6 +50,14 @@ DeviceListBase {
     function forgetRow(): void {
         root.forgetSelected();
     }
+    function forget(network: var): void {
+        if (!network || !network.ssid || !network.known)
+            return;
+        Services.Nmcli.forget(network.ssid, function (ok, msg) {
+            if (!ok)
+                root.listError = msg;
+        });
+    }
     function selectedNetwork(): var {
         const nets = Services.Nmcli.networks;
         if (wifiList.currentIndex < 0 || wifiList.currentIndex >= nets.length)
@@ -146,10 +154,7 @@ DeviceListBase {
         const net = root.selectedNetwork();
         if (!net || !net.ssid || !net.known || net.ssid === Services.Nmcli.pendingSsid)
             return;
-        Services.Nmcli.forget(net.ssid, function (ok, msg) {
-            if (!ok)
-                root.listError = msg;
-        });
+        root.forget(net);
     }
     function toggleScan(): void {
         if (!Services.Nmcli.wifiEnabled)
@@ -163,6 +168,8 @@ DeviceListBase {
         });
     }
     function headerStatus(): string {
+        if (Services.Nmcli.error !== "")
+            return Services.Nmcli.error;
         if (Services.Nmcli.iface === "" && Services.Nmcli.networks.length === 0)
             return "No Wi-Fi device found";
         if (!Services.Nmcli.wifiEnabled)
@@ -234,7 +241,7 @@ DeviceListBase {
                             visible: !!modelData.secure
                         }
                         showForget: modelData.known && !modelData.active && !row.busy
-                        onForgetRequested: root.forgetSelected()
+                        onForgetRequested: root.forget(modelData)
                     }
                 }
             }

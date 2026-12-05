@@ -9,12 +9,12 @@ Scope {
     id: root
     readonly property string runtimeDir: {
         const r = Quickshell.env("XDG_RUNTIME_DIR") ?? "";
-        if (r !== "")
-            return r;
         const home = Quickshell.env("HOME") ?? "";
+        if (r !== "")
+            return r + "/quickshell/screenshot";
         if (home !== "")
-            return home + "/.cache";
-        return "/tmp";
+            return home + "/.cache/quickshell/screenshot";
+        return "";
     }
     readonly property string shotDir: {
         const home = Quickshell.env("HOME") ?? "";
@@ -44,7 +44,7 @@ Scope {
     readonly property bool pickerActive: picker.visible || chooser.visible
     readonly property bool pickerCovered: (picker.visible && picker.stillReady) || chooser.visible
     function stamp(): string {
-        return Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss-zzz") + "-" + (root.captureSeq++);
+        return Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss-zzz") + "-" + (root.captureSeq++) + "-" + Math.floor(Math.random() * 1000000);
     }
     function removePath(path: string): void {
         if (path !== "")
@@ -73,8 +73,8 @@ Scope {
             console.warn("quickshell: rejecting invalid screenshot mode");
             return;
         }
-        if (root.shotDir === "") {
-            Services.Notifs.notify({app: "screenshot", summary: "Screenshot folder unavailable", body: "HOME is not set", timeout: 5000});
+        if (root.shotDir === "" || root.runtimeDir === "") {
+            Services.Notifs.notify({app: "screenshot", summary: "Screenshot unavailable", body: "No private runtime directory", timeout: 5000});
             return;
         }
         root.pendingMode = m === "" ? "full" : m;
@@ -169,7 +169,7 @@ Scope {
     }
     Process {
         id: mkdir
-        command: ["mkdir", "-p", root.shotDir]
+        command: ["sh", "-c", 'mkdir -p "$1"; chmod 700 "$1"; find "$1" -maxdepth 1 -type f -name "qs-screenshot-*" -mmin +1 -delete 2>/dev/null; mkdir -p "$2"', "qs", root.runtimeDir, root.shotDir]
         onExited: exitCode => {
             if (exitCode !== 0) {
                 Services.Notifs.notify({app: "screenshot", summary: "Screenshot folder unavailable", body: root.shotDir, timeout: 5000});
@@ -214,7 +214,7 @@ Scope {
             root.finishAction();
             return;
         }
-        copyProc.command = ["sh", "-c", 'wl-copy -t image/png < "$1"', "qs", root.copySource];
+        copyProc.command = ["timeout", "10", "sh", "-c", 'wl-copy -t image/png < "$1"', "qs", root.copySource];
         copyProc.running = true;
     }
     Process {
@@ -645,7 +645,7 @@ Scope {
             } else {
                 root.saveFile = root.shotDir + "/" + root.stamp() + ".png";
                 root.saveAlsoCopy = action === "both";
-                saveProc.command = ["cp", "--", root.shotTmp, root.saveFile];
+                saveProc.command = ["timeout", "10", "cp", "--", root.shotTmp, root.saveFile];
                 saveProc.running = true;
             }
             chooser.close();
