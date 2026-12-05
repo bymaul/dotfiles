@@ -583,201 +583,218 @@ BasePopup {
                 historyList.positionViewAtIndex(0, ListView.Beginning);
         }
     }
-    PopupCard {
-        id: card
-        Column {
-            id: fixedRows
-            width: parent.width
-            spacing: Services.Theme.popupSpacing
-            StatusRow {
-                id: statusRow
-            }
-            BrightnessRow {
-                id: brightnessRow
-                popup: root
-            }
-            Row {
-                width: parent.width
-                spacing: Services.Theme.popupSpacing
-                VolumeRow {
-                    id: volumeRow
-                    width: parent.width - audioTile.width - Services.Theme.popupSpacing
-                    popup: root
-                }
-                AudioTile {
-                    id: audioTile
-                    selected: root.selectedKind() === "audio"
-                    onClicked: root.openAudio(false)
-                }
-            }
-            MprisRow {
-                id: mprisRow
-                popup: root
-            }
-            TileGrid {
-                id: tileGrid
-                popup: root
-            }
-            TrayRow {
-                id: trayRow
-                popup: root
-            }
+    Column {
+        id: stack
+        anchors {
+            top: parent.top
+            left: parent.left
+            right: parent.right
         }
-        Rectangle {
-            width: parent.width
-            height: Services.Theme.rowHeight
-            visible: root.hasHistory
-            color: Services.Theme.bg
-            Row {
-                anchors {
-                    fill: parent
-                    leftMargin: 10
-                    rightMargin: 10
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 60
-                    text: "Notifications (" + Services.Notifs.history.length + ")"
-                    color: Services.Theme.dim
-                    font.family: Services.Theme.font
-                    font.pixelSize: Services.Theme.px12
-                    elide: Text.ElideRight
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 60
-                    horizontalAlignment: Text.AlignRight
-                    text: "Clear"
-                    readonly property bool selected: root.selectedKind() === "clear"
-                    color: selected ? Services.Theme.accent : clearArea.containsMouse ? Services.Theme.fg : Services.Theme.dim
-                    font.family: Services.Theme.font
-                    font.pixelSize: Services.Theme.px12
-                    font.underline: selected
-                    MouseArea {
-                        id: clearArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.actionIndex = -1;
-                            Services.Notifs.clearHistory();
-                            root.clampSelection();
-                        }
-                    }
-                }
-            }
-        }
-        Item {
-            width: parent.width
-            height: root.listHeight
-            visible: root.hasHistory
-            ListView {
-                id: historyList
-                anchors.fill: parent
-                clip: true
-                cacheBuffer: 400
-                model: Services.Notifs.history
-                spacing: Services.Theme.popupSpacing
-                delegate: Rectangle {
-                    id: historyCard
-                    required property var modelData
-                    required property int index
-                    readonly property bool selected: root.selectedIndex === root.firstHistIdx() + index
-                    readonly property string rawIcon: modelData.icon ?? ""
-                    readonly property bool isHovered: cardArea.containsMouse
-                    width: historyList.width
-                    height: content.height + 16
-                    color: selected ? Services.Theme.activeBg : historyCard.isHovered ? Services.Theme.hoverBg : Services.Theme.surface
-                    border.width: selected ? 1 : 0
-                    border.color: historyCard.isHovered ? Services.Theme.fg : historyCard.modelData.critical ? Services.Theme.danger : Services.Theme.accent
+        spacing: Services.Theme.popupSpacing
 
-                    Rectangle {
-                        anchors {
-                            left: parent.left
-                            top: parent.top
-                            bottom: parent.bottom
-                        }
-                        width: 1
-                        visible: modelData.critical
-                        color: Services.Theme.danger
+        Item {
+            id: panelCard
+            width: parent.width
+            height: root.baseHeight + root.listHeight
+
+            PopupCard {
+                id: card
+                anchors.fill: parent
+                Column {
+                    id: fixedRows
+                    width: parent.width
+                    spacing: Services.Theme.popupSpacing
+                    StatusRow {
+                        id: statusRow
                     }
-                    MouseArea {
-                        id: cardArea
+                    BrightnessRow {
+                        id: brightnessRow
+                        popup: root
+                    }
+                    Row {
+                        width: parent.width
+                        spacing: Services.Theme.popupSpacing
+                        VolumeRow {
+                            id: volumeRow
+                            width: parent.width - audioTile.width - Services.Theme.popupSpacing
+                            popup: root
+                        }
+                        AudioTile {
+                            id: audioTile
+                            selected: root.selectedKind() === "audio"
+                            onClicked: root.openAudio(false)
+                        }
+                    }
+                    MprisRow {
+                        id: mprisRow
+                        popup: root
+                    }
+                    TileGrid {
+                        id: tileGrid
+                        popup: root
+                    }
+                    TrayRow {
+                        id: trayRow
+                        popup: root
+                    }
+                }
+                Rectangle {
+                    width: parent.width
+                    height: Services.Theme.rowHeight
+                    visible: root.hasHistory
+                    color: Services.Theme.bg
+                    Row {
+                        anchors {
+                            fill: parent
+                            leftMargin: 10
+                            rightMargin: 10
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 60
+                            text: "Notifications (" + Services.Notifs.history.length + ")"
+                            color: Services.Theme.dim
+                            font.family: Services.Theme.font
+                            font.pixelSize: Services.Theme.px12
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 60
+                            horizontalAlignment: Text.AlignRight
+                            text: "Clear"
+                            readonly property bool selected: root.selectedKind() === "clear"
+                            color: selected ? Services.Theme.accent : clearArea.containsMouse ? Services.Theme.fg : Services.Theme.dim
+                            font.family: Services.Theme.font
+                            font.pixelSize: Services.Theme.px12
+                            font.underline: selected
+                            MouseArea {
+                                id: clearArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.actionIndex = -1;
+                                    Services.Notifs.clearHistory();
+                                    root.clampSelection();
+                                }
+                            }
+                        }
+                    }
+                }
+                Item {
+                    width: parent.width
+                    height: root.listHeight
+                    visible: root.hasHistory
+                    ListView {
+                        id: historyList
                         anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: mouse => {
-                            mouse.accepted = true;
-                            root.actionIndex = -1;
-                            Services.Notifs.openHistoryEntry(historyCard.modelData);
-                            root.bar.closePopups();
-                        }
-                    }
-                    Column {
-                        id: content
-                        anchors {
-                            left: parent.left
-                            right: parent.right
-                            top: parent.top
-                            margins: 8
-                        }
-                        spacing: 6
-                        Row {
-                            width: parent.width
-                            spacing: 8
-                            NotificationIcon {
-                                id: historyIcon
-                                rawIcon: historyCard.rawIcon
-                                tint: historyCard.modelData.critical ? Services.Theme.danger : "transparent"
+                        clip: true
+                        cacheBuffer: 400
+                        model: Services.Notifs.history
+                        spacing: Services.Theme.popupSpacing
+                        delegate: Rectangle {
+                            id: historyCard
+                            required property var modelData
+                            required property int index
+                            readonly property bool selected: root.selectedIndex === root.firstHistIdx() + index
+                            readonly property string rawIcon: modelData.icon ?? ""
+                            readonly property bool isHovered: cardArea.containsMouse
+                            width: historyList.width
+                            height: content.height + 16
+                            color: selected ? Services.Theme.activeBg : historyCard.isHovered ? Services.Theme.hoverBg : Services.Theme.surface
+                            border.width: selected ? 1 : 0
+                            border.color: historyCard.isHovered ? Services.Theme.fg : historyCard.modelData.critical ? Services.Theme.danger : Services.Theme.accent
+
+                            Rectangle {
+                                anchors {
+                                    left: parent.left
+                                    top: parent.top
+                                    bottom: parent.bottom
+                                }
+                                width: 1
+                                visible: modelData.critical
+                                color: Services.Theme.danger
+                            }
+                            MouseArea {
+                                id: cardArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: mouse => {
+                                    mouse.accepted = true;
+                                    root.actionIndex = -1;
+                                    Services.Notifs.openHistoryEntry(historyCard.modelData);
+                                    root.bar.closePopups();
+                                }
                             }
                             Column {
-                                width: parent.width - (historyIcon.showIcon ? historyIcon.width + 8 : 0)
-                                spacing: 2
+                                id: content
+                                anchors {
+                                    left: parent.left
+                                    right: parent.right
+                                    top: parent.top
+                                    margins: 8
+                                }
+                                spacing: 6
                                 Row {
                                     width: parent.width
                                     spacing: 8
-                                    Text {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: parent.width - 52
-                                        text: modelData.summary || modelData.app || ""
-                                        color: Services.Theme.fg
-                                        font.family: Services.Theme.font
-                                        font.pixelSize: Services.Theme.px12
-                                        elide: Text.ElideRight
+                                    NotificationIcon {
+                                        id: historyIcon
+                                        rawIcon: historyCard.rawIcon
+                                        tint: historyCard.modelData.critical ? Services.Theme.danger : "transparent"
                                     }
-                                    Text {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 44
-                                        horizontalAlignment: Text.AlignRight
-                                        text: {
-                                            Services.Notifs.timeTick;
-                                            return Services.Notifs.timeAgo(modelData.time);
+                                    Column {
+                                        width: parent.width - (historyIcon.showIcon ? historyIcon.width + 8 : 0)
+                                        spacing: 2
+                                        Row {
+                                            width: parent.width
+                                            spacing: 8
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: parent.width - 52
+                                                text: modelData.summary || modelData.app || ""
+                                                color: Services.Theme.fg
+                                                font.family: Services.Theme.font
+                                                font.pixelSize: Services.Theme.px12
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 44
+                                                horizontalAlignment: Text.AlignRight
+                                                text: {
+                                                    Services.Notifs.timeTick;
+                                                    return Services.Notifs.timeAgo(modelData.time);
+                                                }
+                                                color: Services.Theme.dim
+                                                font.family: Services.Theme.font
+                                                font.pixelSize: Services.Theme.px10
+                                            }
                                         }
-                                        color: Services.Theme.dim
-                                        font.family: Services.Theme.font
-                                        font.pixelSize: Services.Theme.px10
-                                    }
-                                }
-                                Text {
-                                    width: parent.width
-                                    visible: (modelData.body ?? "") !== ""
-                                    text: Services.Notifs.richBody(modelData.body)
-                                    color: Services.Theme.dim
-                                    font.family: Services.Theme.font
-                                    font.pixelSize: Services.Theme.px12
-                                    textFormat: Text.StyledText
-                                    wrapMode: Text.WordWrap
-                                    maximumLineCount: Services.Theme.historyBodyMaxLines
-                                    elide: Text.ElideRight
-                                }
-                                ActionPills {
-                                    width: parent.width
-                                    actions: Services.Notifs.secondaryActionsOf(modelData.live?.actions ?? [])
-                                    focusedIndex: historyCard.selected ? root.actionIndex : -1
-                                    onPicked: action => {
-                                        root.actionIndex = -1;
-                                        root.activateHistoryAction(historyCard.modelData, action);
-                                        root.bar.closePopups();
+                                        Text {
+                                            width: parent.width
+                                            visible: (modelData.body ?? "") !== ""
+                                            text: Services.Notifs.richBody(modelData.body)
+                                            color: Services.Theme.dim
+                                            font.family: Services.Theme.font
+                                            font.pixelSize: Services.Theme.px12
+                                            textFormat: Text.StyledText
+                                            wrapMode: Text.WordWrap
+                                            maximumLineCount: Services.Theme.historyBodyMaxLines
+                                            elide: Text.ElideRight
+                                        }
+                                        ActionPills {
+                                            width: parent.width
+                                            actions: Services.Notifs.secondaryActionsOf(modelData.live?.actions ?? [])
+                                            focusedIndex: historyCard.selected ? root.actionIndex : -1
+                                            onPicked: action => {
+                                                root.actionIndex = -1;
+                                                root.activateHistoryAction(historyCard.modelData, action);
+                                                root.bar.closePopups();
+                                            }
+                                        }
                                     }
                                 }
                             }
