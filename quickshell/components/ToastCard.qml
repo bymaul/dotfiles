@@ -63,7 +63,7 @@ Rectangle {
         card.seq;
         return Math.max(0, Services.Notifs.effectiveTimeout(card.notification));
     }
-    readonly property bool hovered: cardArea.containsMouse || bodyHover.containsMouse || dismissArea.containsMouse
+    readonly property bool hovered: cardArea.containsMouse || dismissArea.containsMouse
     MouseArea {
         id: cardArea
         anchors.fill: parent
@@ -200,13 +200,5 @@ Rectangle {
                 Services.Notifs.finishToastAfterAction(card.notification, ok);
             }
         }
-    }
-    MouseArea {
-        id: bodyHover
-        anchors.fill: bodyText
-        visible: bodyText.visible
-        hoverEnabled: true
-        acceptedButtons: Qt.NoButton
-        onContainsMouseChanged: card.syncHover()
     }
 }

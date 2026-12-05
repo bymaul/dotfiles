@@ -107,6 +107,24 @@ Item {
     readonly property real sideMargins: 8
     readonly property real sideCap: Math.max(40, (parent.width - root.sideMargins - root.glyphW * root.segCount - root.gap * root.segCount - root.midGap * (root.segCount - 1)) / root.segCount)
 
+    TextMetrics {
+        id: battMetrics
+        font.family: Services.Theme.font
+        font.pixelSize: Services.Theme.px11
+        text: root.battText
+    }
+    TextMetrics {
+        id: wifiMetrics
+        font.family: Services.Theme.font
+        font.pixelSize: Services.Theme.px11
+        text: root.wifiText
+    }
+    TextMetrics {
+        id: btMetrics
+        font.family: Services.Theme.font
+        font.pixelSize: Services.Theme.px11
+        text: root.btText
+    }
     Row {
         anchors.centerIn: parent
         width: Math.min(implicitWidth, parent.width - root.sideMargins)
@@ -125,7 +143,7 @@ Item {
             visible: root.hasBattery
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
-            width: root.hasBattery ? Math.min(implicitWidth, root.sideCap) : 0
+            width: root.hasBattery ? Math.min(battMetrics.advanceWidth, root.sideCap) : 0
             text: root.battText
             color: root.battColor
             font.family: Services.Theme.font
@@ -148,7 +166,7 @@ Item {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
-            width: Math.min(implicitWidth, root.sideCap)
+            width: Math.min(wifiMetrics.advanceWidth, root.sideCap)
             text: root.wifiText
             color: root.wifiColor
             font.family: Services.Theme.font
@@ -170,7 +188,7 @@ Item {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
-            width: Math.min(implicitWidth, root.sideCap)
+            width: Math.min(btMetrics.advanceWidth, root.sideCap)
             text: root.btText
             color: Services.Theme.dim
             font.family: Services.Theme.font
