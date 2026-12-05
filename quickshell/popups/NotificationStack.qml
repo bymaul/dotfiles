@@ -63,8 +63,10 @@ Item {
         margins.bottom: Services.Theme.osdBottomMargin
         exclusiveZone: 0
         implicitWidth: Services.Theme.osdWidth
-        implicitHeight: osdList.contentHeight
-        visible: osdList.count > 0 && root.osdScreen !== null
+        implicitHeight: Math.max(1, osdList.contentHeight)
+        mask: Region { item: osdList }
+        // Keep the surface mapped: unmapping it steals keyboard focus from an open popup's grab.
+        visible: root.osdScreen !== null
         color: Services.Theme.transparent
         WlrLayershell.namespace: "qs-osd"
         WlrLayershell.layer: root.shellLayer
