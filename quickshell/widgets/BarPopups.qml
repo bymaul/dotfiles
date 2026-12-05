@@ -35,6 +35,8 @@ Item {
         for (const p of root.exclusivePopups) {
             if (p && p.visible) {
                 vis.push(p);
+                if (p.returnTo !== undefined)
+                    p.returnTo = null;
                 root.closePopup(p);
             }
         }
@@ -144,6 +146,8 @@ Item {
         for (const p of root.exclusivePopups) {
             if (!p)
                 continue;
+            if (p.returnTo !== undefined)
+                p.returnTo = null;
             root.closePopup(p);
         }
         if (root.pickerCovered)

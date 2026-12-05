@@ -98,8 +98,9 @@ DeviceListBase {
             return;
         root.pairError = "";
         root.pairingAddr = device.address;
-        pairProc.command = ["sh", "-c", 'timeout 30 bluetoothctl pair "$1" && bluetoothctl trust "$1" && timeout 30 bluetoothctl connect "$1"', "sh", device.address];
+        pairProc.command = ["sh", "-c", 'timeout 30 bluetoothctl pair "$1" && timeout 10 bluetoothctl trust "$1" && timeout 30 bluetoothctl connect "$1"', "sh", device.address];
         pairProc.running = true;
+        pairTimeout.restart();
     }
     property string pairingAddr: ""
     property string pairError: ""
@@ -116,11 +117,25 @@ DeviceListBase {
         stderr: StdioCollector {
         }
         onExited: exitCode => {
+            pairTimeout.stop();
             root.pairingAddr = "";
             if (exitCode !== 0) {
                 root.pairError = "Pairing failed - try again";
                 pairErrorClear.restart();
             }
+        }
+    }
+    Timer {
+        id: pairTimeout
+        interval: 75000
+        repeat: false
+        onTriggered: {
+            if (!pairProc.running)
+                return;
+            pairProc.running = false;
+            root.pairingAddr = "";
+            root.pairError = "Pairing timed out - try again";
+            pairErrorClear.restart();
         }
     }
     function deviceGlyph(dev: var): string {
@@ -156,10 +171,9 @@ DeviceListBase {
                 Bluetooth.defaultAdapter.discovering = false;
         }
     }
-    function forgetSelected(): void {
+    function forget(dev: var): void {
         if (root.pairingAddr !== "")
             return;
-        const dev = root.selectedDevice();
         if (dev && (dev.paired || dev.bonded) && !(dev.connected || dev.state === BluetoothDeviceState.Connected)) {
             dev.forget();
             const forgetAdapter = Bluetooth.defaultAdapter;
@@ -168,6 +182,9 @@ DeviceListBase {
                 scanTimeout.restart();
             }
         }
+    }
+    function forgetSelected(): void {
+        root.forget(root.selectedDevice());
     }
     function statusText(dev: var): string {
         let s = "Available";
@@ -258,7 +275,7 @@ DeviceListBase {
                         subtitle: root.statusText(modelData)
                         reserveRight: 58
                         showForget: (modelData.paired || modelData.bonded) && !row.connected
-                        onForgetRequested: root.forgetSelected()
+                        onForgetRequested: root.forget(modelData)
                     }
                 }
             }

@@ -39,8 +39,6 @@ BasePopup {
             mprisCol = 1;
             root.clampSelection();
             root.captureAnchor();
-            root.historySpan = Services.Notifs.history.length > 0 ? Services.Notifs.history.length + 1 : 0;
-            root.pendingCalendarShift = 0;
             trayRow.reset();
             calendarCard.resetToToday();
         }
@@ -58,8 +56,9 @@ BasePopup {
     property double lastCalendarExitAt: 0
     property string anchorKind: ""
     property int anchorSeq: -1
-    property int historySpan: 0
-    property int pendingCalendarShift: 0
+    property int anchorTile: 0
+    property int anchorTray: 0
+    property int anchorMpris: -1
     onSelectedIndexChanged: root.captureAnchor()
     property int mprisCol: 1
     property var micSource: Services.Media.source
@@ -86,6 +85,10 @@ BasePopup {
             start += e.count;
         }
         return s;
+    }
+    onSectionsChanged: {
+        if (root.visible)
+            Qt.callLater(root.syncSectionSelection);
     }
     function sectionStart(kind: string): int {
         const s = root.sections.find(e => e.kind === kind);
@@ -201,49 +204,69 @@ BasePopup {
         const kind = root.selectedKind();
         root.anchorKind = kind;
         root.anchorSeq = kind === "history" ? (Services.Notifs.history[root.selectedHistItem()]?.seq ?? -1) : -1;
+        root.anchorTile = kind === "tile" ? Math.max(0, Math.min(8, root.selectedTile())) : 0;
+        root.anchorTray = kind === "tray" ? Math.max(0, trayRow.selection) : 0;
+        root.anchorMpris = kind === "mpris" ? root.mprisCol : -1;
     }
-    function syncHistorySelection(): void {
-        const shift = root.pendingCalendarShift;
-        root.pendingCalendarShift = 0;
-        if (root.anchorKind === "history") {
+    function syncSectionSelection(): void {
+        if (!root.visible)
+            return;
+        const kind = root.anchorKind;
+        if (kind !== "history")
+            actionIndex = -1;
+        if (kind === "history") {
             const seq = root.anchorSeq;
             const idx = seq >= 0 ? Services.Notifs.history.findIndex(h => h.seq === seq) : -1;
+            actionIndex = -1;
             if (idx >= 0) {
                 selectedIndex = root.firstHistIdx() + idx;
-                root.clampSelection();
                 root.revealAt(idx);
+            } else if (root.hasHistory) {
+                selectedIndex = root.firstHistIdx();
             } else {
-                actionIndex = -1;
-                if (root.hasHistory)
-                    selectedIndex = Math.min(root.selectedIndex, root.firstHistIdx() + Services.Notifs.history.length - 1);
-                root.clampSelection();
-                if (!root.hasHistory)
-                    root.focusLastTile();
+                root.focusLastTile();
             }
-        } else if (root.anchorKind === "calendar") {
-            selectedIndex += shift;
             root.clampSelection();
-        } else if (root.anchorKind === "clear" && !root.hasHistory) {
-            root.focusLastTile();
+        } else if (kind === "calendar") {
+            const start = root.firstCalIdx();
+            if (start >= 0)
+                selectedIndex = start;
+            root.clampSelection();
+        } else if (kind === "clear") {
+            if (root.hasHistory) {
+                const start = root.clearIdx();
+                if (start >= 0)
+                    selectedIndex = start;
+                root.clampSelection();
+            } else {
+                root.focusLastTile();
+            }
+        } else {
+            let start = root.sectionStart(kind);
+            if (start < 0) {
+                start = root.sectionStart("tile");
+                selectedIndex = start >= 0 ? start : 0;
+            } else if (kind === "tile") {
+                selectedIndex = start + Math.max(0, Math.min(8, root.anchorTile));
+            } else if (kind === "tray") {
+                selectedIndex = start;
+                trayRow.selection = Math.max(0, Math.min(root.anchorTray, Math.max(0, trayRow.entryCount - 1)));
+            } else {
+                selectedIndex = start;
+            }
+            if (kind === "mpris" && root.anchorMpris >= 0)
+                root.mprisCol = root.anchorMpris;
+            root.clampSelection();
+            root.revealSelection();
         }
         root.captureAnchor();
     }
     Connections {
         target: Services.Notifs
         function onHistoryChanged() {
-            const count = Services.Notifs.history.length;
-            const span = count > 0 ? count + 1 : 0;
-            const shift = span - root.historySpan;
-            root.historySpan = span;
-            if (!root.visible)
-                return;
-            root.pendingCalendarShift += shift;
-            Qt.callLater(root.syncHistorySelection);
+            if (root.visible)
+                Qt.callLater(root.syncSectionSelection);
         }
-    }
-    onMprisPlayerChanged: {
-        if (root.visible)
-            root.clampSelection();
     }
     function revealSelection(): void {
         const kind = root.selectedKind();

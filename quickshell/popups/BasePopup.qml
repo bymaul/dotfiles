@@ -84,7 +84,7 @@ PopupWindow {
     }
     function close(): void {
         const hadGrab = grab.active;
-        const back = base.returnTo;
+        const back = base.pickerActive ? null : base.returnTo;
         base.returnTo = null;
         base.wasVisible = false;
         base.pendingAnchor = null;

@@ -265,16 +265,35 @@ BasePopup {
         interval: 500
         repeat: false
         onTriggered: {
-            restoreProbe.command = ["sh", "-c", 'f="$1"; e="$2"; if [ "$(wl-paste 2>/dev/null)" != "$e" ]; then rm -f "$f" "$f.type" "$f.maxid" "$f.all"; exit 0; fi; if [ -f "$f.type" ] && [ -f "$f" ]; then t=$(cat "$f.type"); case "$t" in text/*|TEXT|STRING|UTF8_STRING) wl-copy < "$f";; *) wl-copy -t "$t" < "$f";; esac 2>/dev/null || wl-copy < "$f"; else wl-copy --clear; fi; sleep 0.3; cliphist list 2>/dev/null > "$f.all"; if [ -s "$f.maxid" ]; then m=$(cat "$f.maxid"); while IFS= read -r line; do id=$(printf "%s\\n" "$line" | cut -f1); case "$id" in ""|*[!0-9]*) continue;; esac; if [ "$id" -gt "$m" ] 2>/dev/null; then printf "%s\\n" "$line" | cliphist delete; fi; done < "$f.all"; else line=$(grep -F -- "$e" "$f.all" 2>/dev/null | tail -n 1); [ -n "$line" ] && printf "%s\\n" "$line" | cliphist delete; fi; rm -f "$f" "$f.type" "$f.maxid" "$f.all"', "qs", root.clipTmp, root.pendingEmoji];
+            restoreProbe.command = ["sh", "-c", 'f="$1"; e="$2"; if [ "$(wl-paste 2>/dev/null)" != "$e" ]; then rm -f "$f" "$f.type" "$f.maxid" "$f.all"; exit 0; fi; if [ -f "$f.type" ] && [ -f "$f" ]; then t=$(cat "$f.type"); case "$t" in text/*|TEXT|STRING|UTF8_STRING) wl-copy < "$f";; *) wl-copy -t "$t" < "$f";; esac 2>/dev/null || wl-copy < "$f"; else wl-copy --clear; fi; sleep 0.3; cliphist list 2>/dev/null > "$f.all"; line=$(grep -F -- "$e" "$f.all" 2>/dev/null | tail -n 1); [ -n "$line" ] && printf "%s\\n" "$line" | cliphist delete; rm -f "$f" "$f.type" "$f.maxid" "$f.all"', "qs", root.clipTmp, root.pendingEmoji];
             restoreProbe.running = true;
+            restoreTimeout.restart();
         }
     }
     property string pendingEmoji: ""
+    property bool restoreTimedOut: false
     Process {
         id: restoreProbe
         onExited: exitCode => {
+            restoreTimeout.stop();
+            if (restoreTimedOut) {
+                restoreTimedOut = false;
+                return;
+            }
             if (exitCode !== 0)
                 Services.Notifs.notify({app: "emoji", summary: "Clipboard restore failed", timeout: 5000});
+        }
+    }
+    Timer {
+        id: restoreTimeout
+        interval: 8000
+        repeat: false
+        onTriggered: {
+            if (!restoreProbe.running)
+                return;
+            restoreTimedOut = true;
+            restoreProbe.running = false;
+            Services.Notifs.notify({app: "emoji", summary: "Clipboard restore timed out", timeout: 5000});
         }
     }
     Process {
