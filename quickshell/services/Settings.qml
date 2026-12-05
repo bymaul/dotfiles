@@ -299,6 +299,7 @@ Singleton {
     }
 
     property bool saveQueued: false
+    property bool backupPending: false
     property int saveFailures: 0
     property bool saveErrorNotified: false
     function saveDelayMs(): int {
@@ -310,6 +311,10 @@ Singleton {
     function scheduleSave(): void {
         if (!settings.loaded)
             return;
+        if (settings.backupPending) {
+            settings.saveQueued = true;
+            return;
+        }
         if (settings.saveFailures >= 5) {
             settings.saveFailures = 0;
             settings.saveErrorNotified = false;
@@ -325,6 +330,8 @@ Singleton {
         onTriggered: {
             if (!settings.saveQueued)
                 return;
+            if (settings.backupPending)
+                return;
             if (saver.running)
                 return;
             if (settings.settingsFile === "" || Monitors.monitorsLuaFile === "") {
@@ -335,6 +342,20 @@ Singleton {
             settings.saveQueued = false;
             saver.command = ["timeout", "10", "sh", "-c", 'mkdir -p "$(dirname "$2")"; printf "%s\\n" "$1" > "$2.tmp"; mv -f "$2.tmp" "$2"; mkdir -p "$(dirname "$4")"; printf "%s\\n" "$3" > "$4.tmp"; mv -f "$4.tmp" "$4"', "qs", JSON.stringify(settings.snapshot()), settings.settingsFile, Monitors.monitorsLua(), Monitors.monitorsLuaFile];
             saver.running = true;
+        }
+    }
+    Process {
+        id: backupProc
+        onExited: exitCode => {
+            settings.backupPending = false;
+            if (exitCode === 0)
+                Notifs.notify({app: "settings", summary: "Settings file corrupt, defaults kept", body: "Backup saved next to settings.json", syncId: "settings-load", timeout: 8000});
+            else
+                Notifs.notify({app: "settings", summary: "Settings file corrupt, backup failed", body: "Defaults kept", syncId: "settings-load", timeout: 8000});
+            if (settings.saveQueued) {
+                saveTimer.interval = 800;
+                saveTimer.restart();
+            }
         }
     }
     Process {
@@ -383,6 +404,8 @@ Singleton {
                 let parsed = null;
                 let corrupt = false;
                 try {
+                    if (text.length > 1048576)
+                        throw "settings file too large";
                     parsed = JSON.parse(text);
                 } catch (_) {
                     corrupt = text.trim() !== "";
@@ -390,9 +413,10 @@ Singleton {
                 if (!corrupt && parsed !== null && (typeof parsed !== "object" || Array.isArray(parsed)))
                     corrupt = true;
                 if (corrupt) {
-                    console.warn("quickshell: settings.json corrupt, keeping defaults; backup at settings.json.corrupt-" + Date.now());
-                    Quickshell.execDetached(["sh", "-c", 'cp "$1" "$1.corrupt-$(date +%s%3N)" 2>/dev/null', "qs", settings.settingsFile]);
-                    Notifs.notify({app: "settings", summary: "Settings file corrupt, defaults kept", body: "Backup saved next to settings.json", syncId: "settings-load", timeout: 8000});
+                    console.warn("quickshell: settings.json corrupt, keeping defaults");
+                    settings.backupPending = true;
+                    backupProc.command = ["timeout", "5", "cp", "--", settings.settingsFile, settings.settingsFile + ".corrupt-" + Date.now()];
+                    backupProc.running = true;
                 } else {
                     settings.applyLoaded(parsed);
                 }

@@ -499,7 +499,8 @@ Singleton {
             } else {
                 nmcli._refreshError = "Wi-Fi status unavailable";
             }
-            radioProc.running = true;
+            if (!radioProc.running)
+                radioProc.running = true;
         }
     }
     Process {
@@ -513,7 +514,8 @@ Singleton {
                 nmcli.wifiEnabled = radioOut.text.trim() === "enabled";
             else if (nmcli._refreshError === "")
                 nmcli._refreshError = "Wi-Fi radio state unavailable";
-            listProc.running = true;
+            if (!listProc.running)
+                listProc.running = true;
         }
     }
     Process {
@@ -527,7 +529,8 @@ Singleton {
                 nmcli._rows = nmcli.parseWifiList(listOut.text);
             else if (nmcli._refreshError === "")
                 nmcli._refreshError = "Network list unavailable";
-            profProc.running = true;
+            if (!profProc.running)
+                profProc.running = true;
         }
     }
     Process {
@@ -541,7 +544,8 @@ Singleton {
                 nmcli._knownNames = nmcli.parseProfiles(profOut.text);
             else if (nmcli._refreshError === "")
                 nmcli._refreshError = "Known networks unavailable";
-            connProc.running = true;
+            if (!connProc.running)
+                connProc.running = true;
         }
     }
     Process {
