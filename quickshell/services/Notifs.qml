@@ -12,13 +12,36 @@ Singleton {
     property int historySeq: 0
     property int readSeq: 0
     property bool historyVisible: false
+    property bool historyLoaded: false
     function isUnread(h): bool {
         return (h?.seq ?? 0) > notifs.readSeq;
     }
     readonly property int unread: notifs.history.filter(h => notifs.isUnread(h)).length
     readonly property int criticalUnread: notifs.history.filter(h => notifs.isUnread(h) && h?.critical === true).length
     property int toastSeq: 0
+    property var openQueue: []
+    property var activeOpen: null
     readonly property string historyFile: Paths.dataPath("notif-history.json")
+    readonly property string openScript: `
+app="$1"
+entry="$2"
+path="$3"
+if [ -f "$path" ] && xdg-open "$path" >/dev/null 2>&1; then
+    exit 0
+fi
+addr=$(hyprctl clients -j 2>/dev/null | jq -r --arg a "$app" --arg d "$entry" 'def norm: ascii_downcase; def exact($v;$p): ($p != "") and (($v // "" | norm) == ($p | norm)); def part($v;$p): ($p != "") and (($v // "" | norm) | contains($p | norm)); sort_by(if (.focusHistoryID // -1) < 0 then 999999 else .focusHistoryID end) as $clients | first($clients[] | select(exact(.class;$a) or exact(.initialClass;$a) or exact(.class;$d) or exact(.initialClass;$d))) // first($clients[] | select(part(.class;$a) or part(.initialClass;$a) or part(.class;$d) or part(.initialClass;$d))) | .address // empty' 2>/dev/null)
+if [ -n "$addr" ]; then
+    hyprctl dispatch "hl.dsp.focus({ window = 'address:$addr' })" >/dev/null 2>&1 || hyprctl dispatch "focuswindow address:$addr" >/dev/null 2>&1
+    exit 0
+fi
+[ -n "$entry" ] || exit 1
+gtk-launch "$entry" >/dev/null 2>&1 && exit 0
+case "$entry" in
+    *.desktop) exit 1 ;;
+    *) gtk-launch "$entry.desktop" >/dev/null 2>&1 && exit 0 ;;
+esac
+exit 1
+`
     function syncIdOf(n): var {
         return n?.hints ? n.hints["x-canonical-private-synchronous"] : undefined;
     }
@@ -97,20 +120,51 @@ Singleton {
         notifs.safeDismiss(n);
         notifs.forgetLive(n);
     }
-    function finishToastAfterAction(n, ok): void {
-        if (!ok) {
-            notifs.hideToast(n);
-            return;
-        }
+    function completeToast(n): void {
         if (n && n.resident === true)
             notifs.dismissToast(n);
         else
             notifs.consumeToast(n);
     }
-    function dismissHistoryAfterAction(i: int, live): void {
+    function finishToastAfterAction(n, ok): void {
+        const sender = {
+            appName: n?.appName ?? "",
+            desktopEntry: n?.desktopEntry ?? ""
+        };
+        if (ok) {
+            const skipFocus = n?.qsInternal === true || notifs.filepathOf(n) !== "";
+            notifs.completeToast(n);
+            if (!skipFocus)
+                notifs.openEntry(sender, () => {});
+            return;
+        }
+        notifs.hideToast(n);
+        notifs.openEntry({
+            appName: sender.appName,
+            desktopEntry: sender.desktopEntry,
+            filepath: notifs.filepathOf(n)
+        }, launched => {
+            if (launched) {
+                notifs.completeToast(n);
+                return;
+            }
+            if (n && n.resident !== true)
+                notifs.safeDismiss(n);
+        });
+    }
+    function dismissHistoryAfterAction(item, live): void {
         if (live && live.resident === true)
             return;
-        notifs.dismissHistoryAt(i);
+        notifs.dismissHistoryEntry(item);
+    }
+    function dismissHistoryEntry(item): void {
+        if (!item)
+            return;
+        let i = notifs.history.indexOf(item);
+        if (i < 0 && typeof item.seq === "number")
+            i = notifs.history.findIndex(h => h && h.seq === item.seq);
+        if (i >= 0)
+            notifs.dismissHistoryAt(i);
     }
     function shelveToasts(): void {
         if (notifs.toasts.length === 0)
@@ -287,6 +341,98 @@ Singleton {
             return "";
         return p;
     }
+    function desktopEntryOf(n): string {
+        return notifs.truncStr(n?.desktopEntry ?? "", 256).trim();
+    }
+    function launchKeyOf(n): string {
+        const de = notifs.desktopEntryOf(n);
+        if (de !== "")
+            return de;
+        const app = notifs.truncStr(n?.appName ?? n?.app ?? "", 256).trim().toLowerCase();
+        return app.replace(/\s+/g, "-");
+    }
+    function openEntry(entry, onDone): void {
+        const app = notifs.truncStr(entry?.appName ?? entry?.app ?? "", 256).trim();
+        const key = notifs.launchKeyOf(entry);
+        const path = notifs.safeFilepath(entry?.filepath ?? "");
+        if (app === "" && key === "" && path === "") {
+            if (onDone)
+                onDone(false);
+            return;
+        }
+        if (notifs.openQueue.length >= 8)
+            notifs.openQueue = notifs.openQueue.slice(1);
+        notifs.openQueue = [...notifs.openQueue, {
+                app: app,
+                key: key,
+                path: path,
+                onDone: onDone
+            }];
+        notifs.pumpOpen();
+    }
+    function pumpOpen(): void {
+        if (openProcess.running || openDelay.running || notifs.openQueue.length === 0)
+            return;
+        notifs.activeOpen = notifs.openQueue[0];
+        notifs.openQueue = notifs.openQueue.slice(1);
+        openDelay.restart();
+    }
+    function finishOpen(ok: bool): void {
+        if (!notifs.activeOpen)
+            return;
+        openTimeout.stop();
+        const req = notifs.activeOpen;
+        notifs.activeOpen = null;
+        if (!ok)
+            console.warn("quickshell: notification open failed for", req.app, req.key);
+        if (req && req.onDone) {
+            try {
+                req.onDone(ok);
+            } catch (_) {}
+        }
+        notifs.pumpOpen();
+    }
+    function focusSenderAfterAction(item, live, onDone): void {
+        const finish = () => {
+            notifs.dismissHistoryAfterAction(item, live);
+            if (onDone)
+                onDone(true);
+        };
+        if (!live || live.qsInternal === true || notifs.filepathOf(live) !== "") {
+            finish();
+            return;
+        }
+        notifs.openEntry({
+            appName: live.appName ?? "",
+            desktopEntry: live.desktopEntry ?? ""
+        }, finish);
+    }
+    function openHistoryEntry(item, onDone): void {
+        if (!item) {
+            if (onDone)
+                onDone(false);
+            return;
+        }
+        const live = item.live;
+        let ok = false;
+        if (live) {
+            try {
+                ok = notifs.activateDefault(live);
+            } catch (_) {
+                ok = false;
+            }
+        }
+        if (ok) {
+            notifs.focusSenderAfterAction(item, live, onDone);
+            return;
+        }
+        notifs.openEntry(item, launched => {
+                if (launched)
+                    notifs.dismissHistoryAfterAction(item, live);
+                if (onDone)
+                    onDone(launched);
+            });
+    }
     function activateAction(notification, action): bool {
         if (!notification || !action)
             return false;
@@ -371,6 +517,8 @@ Singleton {
             summary: notifs.truncStr(n.summary ?? "", 256),
             body: notifs.truncStr(n.body ?? "", 1024),
             icon: notifs.truncStr(hit ?? "", 512),
+            desktopEntry: notifs.desktopEntryOf(n),
+            filepath: notifs.filepathOf(n),
             critical: n.urgency === NotificationUrgency.Critical,
             time: new Date(),
             syncId: typeof syncId === "string" ? notifs.truncStr(syncId, 128) : syncId,
@@ -485,7 +633,7 @@ Singleton {
         persistTimer.restart();
     }
     function persistHistory(): void {
-        if (notifs.historyFile === "")
+        if (notifs.historyFile === "" || !notifs.historyLoaded)
             return;
         if (saver.running) {
             persistTimer.restart();
@@ -498,6 +646,8 @@ Singleton {
                     summary: notifs.truncStr(h?.summary ?? "", 256),
                     body: notifs.truncStr(h?.body ?? "", 1024),
                     icon: notifs.truncStr(h?.icon ?? "", 512),
+                    desktopEntry: notifs.truncStr(h?.desktopEntry ?? "", 256),
+                    filepath: notifs.truncStr(h?.filepath ?? "", 4096),
                     critical: !!h?.critical,
                     time: h?.time instanceof Date ? h.time.getTime() : Date.now(),
                     syncId: typeof h?.syncId === "string" ? notifs.truncStr(h.syncId, 128) : (h?.syncId ?? null)
@@ -536,12 +686,42 @@ Singleton {
                 persistTimer.restart();
         }
     }
+    Process {
+        id: openProcess
+        onExited: exitCode => notifs.finishOpen(exitCode === 0)
+    }
+    Timer {
+        id: openDelay
+        interval: Theme.focusDelay
+        repeat: false
+        onTriggered: {
+            if (!notifs.activeOpen) {
+                notifs.pumpOpen();
+                return;
+            }
+            openProcess.command = ["timeout", "3", "sh", "-c", notifs.openScript, "qs", notifs.activeOpen.app, notifs.activeOpen.key, notifs.activeOpen.path];
+            openTimeout.restart();
+            openProcess.running = true;
+        }
+    }
+    Timer {
+        id: openTimeout
+        interval: 4000
+        repeat: false
+        onTriggered: {
+            if (openProcess.running)
+                openProcess.running = false;
+            notifs.finishOpen(false);
+        }
+    }
     function restoreEntry(e): var {
         return {
             app: notifs.truncStr(e?.app ?? "", 128),
             summary: notifs.truncStr(e?.summary ?? "", 256),
             body: notifs.truncStr(e?.body ?? "", 1024),
             icon: notifs.truncStr(e?.icon ?? "", 512),
+            desktopEntry: notifs.truncStr(e?.desktopEntry ?? "", 256),
+            filepath: notifs.safeFilepath(notifs.truncStr(e?.filepath ?? "", 4096)),
             critical: !!e?.critical,
             time: new Date(typeof e?.time === "number" && isFinite(e.time) ? e.time : Date.now()),
             syncId: typeof e?.syncId === "string" ? notifs.truncStr(e.syncId, 128) : undefined,
@@ -608,12 +788,24 @@ Singleton {
                     } else {
                         notifs.readSeq = seq;
                     }
-                } catch (_) {}
+                } catch (_) {
+                } finally {
+                    notifs.historyLoaded = true;
+                    notifs.schedulePersist();
+                }
             }
         }
         Component.onCompleted: {
             if (notifs.historyFile !== "")
                 historyLoader.running = true;
+            else
+                notifs.historyLoaded = true;
+        }
+        onExited: {
+            if (!notifs.historyLoaded) {
+                notifs.historyLoaded = true;
+                notifs.schedulePersist();
+            }
         }
     }
 

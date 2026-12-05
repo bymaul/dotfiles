@@ -457,19 +457,34 @@ BasePopup {
         } else
             Services.Media.mediaToggle(player);
     }
+    function activateHistoryAction(item, action): void {
+        const live = item?.live ?? null;
+        let ok = false;
+        if (live) {
+            try {
+                ok = Services.Notifs.activateAction(live, action);
+            } catch (_) {
+                ok = false;
+            }
+        }
+        if (ok) {
+            Services.Notifs.dismissHistoryAfterAction(item, live);
+        } else {
+            Services.Notifs.openEntry(item, launched => {
+                    if (launched)
+                        Services.Notifs.dismissHistoryEntry(item);
+                });
+        }
+    }
     function activateActionAt(actIdx: int): void {
-        const histItem = root.selectedHistItem();
-        const item = Services.Notifs.history[histItem] ?? null;
+        const item = Services.Notifs.history[root.selectedHistItem()] ?? null;
         const live = item?.live ?? null;
         const actions = Services.Notifs.secondaryActionsOf(live?.actions ?? []);
         if (!live || actIdx < 0 || actIdx >= actions.length) {
             actionIndex = -1;
             return;
         }
-        try {
-            Services.Notifs.activateAction(live, actions[actIdx]);
-        } catch (_) {}
-        Services.Notifs.dismissHistoryAfterAction(histItem, live);
+        root.activateHistoryAction(item, actions[actIdx]);
         actionIndex = -1;
         root.clampSelection();
         bar.closePopups();
@@ -482,23 +497,13 @@ BasePopup {
         root.clampSelection();
     }
     function activateDefaultAction(): void {
-        const histItem = root.selectedHistItem();
-        const item = Services.Notifs.history[histItem] ?? null;
-        const live = item?.live ?? null;
-        if (!live || (live?.actions ?? []).length === 0) {
-            if (live && live.resident === true) {
-                actionIndex = -1;
-                root.clampSelection();
-                bar.closePopups();
-            } else {
-                root.dismissSelected();
-            }
+        const item = Services.Notifs.history[root.selectedHistItem()] ?? null;
+        if (!item)
             return;
-        }
-        try {
-            Services.Notifs.activateDefault(live);
-        } catch (_) {}
-        Services.Notifs.dismissHistoryAfterAction(histItem, live);
+        Services.Notifs.openHistoryEntry(item, launched => {
+                if (launched)
+                    root.clampSelection();
+            });
         actionIndex = -1;
         root.clampSelection();
         bar.closePopups();
@@ -680,19 +685,9 @@ BasePopup {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: mouse => {
                             mouse.accepted = true;
-                            const panel = root;
-                            const idx = historyCard.index;
-                            const live = historyCard.modelData.live;
-                            panel.actionIndex = -1;
-                            if (live == null) {
-                                Services.Notifs.dismissHistoryAt(idx);
-                                return;
-                            }
-                            try {
-                                Services.Notifs.activateDefault(live);
-                            } catch (_) {}
-                            Services.Notifs.dismissHistoryAfterAction(idx, live);
-                            panel.bar.closePopups();
+                            root.actionIndex = -1;
+                            Services.Notifs.openHistoryEntry(historyCard.modelData);
+                            root.bar.closePopups();
                         }
                     }
                     Column {
@@ -757,15 +752,9 @@ BasePopup {
                                     actions: Services.Notifs.secondaryActionsOf(modelData.live?.actions ?? [])
                                     focusedIndex: historyCard.selected ? root.actionIndex : -1
                                     onPicked: action => {
-                                        const panel = root;
-                                        const idx = historyCard.index;
-                                        const live = modelData.live;
-                                        try {
-                                            Services.Notifs.activateAction(live, action);
-                                        } catch (_) {}
-                                        panel.actionIndex = -1;
-                                        Services.Notifs.dismissHistoryAfterAction(idx, live);
-                                        panel.bar.closePopups();
+                                        root.actionIndex = -1;
+                                        root.activateHistoryAction(historyCard.modelData, action);
+                                        root.bar.closePopups();
                                     }
                                 }
                             }
