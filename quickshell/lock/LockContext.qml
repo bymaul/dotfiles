@@ -9,6 +9,7 @@ Scope {
     property string currentText: ""
     property bool unlockInProgress: false
     property bool showFailure: false
+    property bool applyingPamResult: false
     property string authMessage: ""
     property int failedAttempts: 0
     property int shownSurfaces: 0
@@ -124,6 +125,8 @@ Scope {
     }
     onCurrentTextChanged: {
         showFailure = false;
+        if (root.applyingPamResult)
+            return;
         if (lockout.running) {
             root.showWaitMessage(false);
         } else {
@@ -134,8 +137,6 @@ Scope {
     }
     function tryUnlock(): void {
         if (currentText === "" || unlockInProgress)
-            return;
-        if (root.faillockLocked)
             return;
         if (lockout.running) {
             root.showWaitMessage(false);
@@ -309,11 +310,15 @@ Scope {
             // Always pace with our own backoff past 5 failures, but let PAM's
             // own message (e.g. faillock "account is locked") win the display:
             // the system message explains the real cause.
-            const pamSaid = root.authMessage !== "";
+            const pamSaid = root.authMessage;
             if (root.failedAttempts >= 5)
                 root.armLockout();
+            root.applyingPamResult = true;
             root.currentText = "";
-            if (!pamSaid && root.failedAttempts >= 5)
+            root.applyingPamResult = false;
+            if (pamSaid !== "")
+                root.authMessage = pamSaid;
+            if (pamSaid === "" && root.failedAttempts >= 5)
                 root.showWaitMessage(true);
             else
                 root.showFailure = true;

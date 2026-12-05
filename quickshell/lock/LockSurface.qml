@@ -46,7 +46,7 @@ Item {
             width: 1
             height: 1
             opacity: 0
-            enabled: !root.context.unlockInProgress && !root.context.faillockLocked
+            enabled: !root.context.unlockInProgress
             echoMode: TextInput.Password
             onTextChanged: root.context.currentText = text
             onActiveFocusChanged: {
@@ -216,7 +216,7 @@ Item {
                             echoMode: TextInput.Password
                             font.family: Services.Theme.font
                             font.pixelSize: Services.Theme.px13
-                            enabled: root.isMain && !root.context.unlockInProgress && !root.context.faillockLocked
+                            enabled: root.isMain && !root.context.unlockInProgress
                             onTextChanged: root.context.currentText = text
                             onActiveFocusChanged: {
                                 if (!activeFocus && root.locked && root.claimsFocus && field.enabled && mainRoot.visible)
@@ -259,7 +259,7 @@ Item {
                         MouseArea {
                             id: unlockBtn
                             anchors.fill: parent
-                            enabled: root.context.currentText !== "" && !root.context.unlockInProgress && !root.context.faillockLocked
+                            enabled: root.context.currentText !== "" && !root.context.unlockInProgress
                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: root.context.tryUnlock()
                         }
