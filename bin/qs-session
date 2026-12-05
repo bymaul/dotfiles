@@ -1,0 +1,38 @@
+#!/bin/sh
+set -u
+
+if [ "$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')" != "$$" ]; then
+    exec setsid "$0" "$@"
+fi
+
+runtime="${XDG_RUNTIME_DIR:-/tmp}"
+lock="$runtime/qs-session.lock"
+exec 9>"$lock" || exit 1
+flock -n 9 || exit 0
+
+command -v qs >/dev/null 2>&1 || {
+    echo "qs-session: qs not found" >&2
+    exit 1
+}
+
+supervise() {
+    while :; do
+        "$@" || true
+        sleep 1
+    done &
+}
+
+cleanup() {
+    trap - TERM INT HUP
+    kill 0 2>/dev/null || true
+    exit 0
+}
+
+trap cleanup TERM INT HUP
+
+supervise qs
+if command -v hypridle >/dev/null 2>&1; then
+    supervise hypridle
+fi
+
+wait

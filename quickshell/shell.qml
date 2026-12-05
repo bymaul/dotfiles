@@ -17,6 +17,7 @@ ShellRoot {
         lockContext: lockContext
         sessionLock: sessionLock
         screenshotTool: screenshotTool
+        visible: Services.LockIntent.known && !bar.screenFullscreen
     }
     Variants {
         model: {
@@ -27,6 +28,7 @@ ShellRoot {
         SlimBar {
             required property var modelData
             targetScreen: modelData
+            visible: Services.LockIntent.known && !Services.HyprBridge.isAnyFullscreen(modelData?.name ?? "")
         }
     }
     Variants {
@@ -48,6 +50,7 @@ ShellRoot {
             bar.togglePopup(name);
         }
         function lock(): void { bar.lockScreen(); }
+        function locked(): bool { return bar.lockSecure(); }
         function powerKey(): void { bar.handlePowerKey(); }
         function screenshot(mode: string): void {
             if (typeof mode !== "string" || mode.length > 16)
@@ -60,9 +63,29 @@ ShellRoot {
         model: Quickshell.screens
         WallpaperWindow {}
     }
+    Connections {
+        target: Services.LockIntent
+        function onKnownChanged(): void {
+            if (Services.LockIntent.known && Services.LockIntent.locked)
+                sessionLock.locked = true;
+        }
+        function onLockedChanged(): void {
+            if (Services.LockIntent.known && Services.LockIntent.locked)
+                sessionLock.locked = true;
+        }
+    }
+    Connections {
+        target: Services.Power
+        function onLockRequested(): void {
+            bar.lockScreen();
+        }
+    }
     LockContext {
         id: lockContext
-        onUnlocked: sessionLock.locked = false
+        onUnlocked: {
+            sessionLock.locked = false;
+            Services.LockIntent.markUnlocked();
+        }
         onLockShownChanged: Services.Notifs.setSuppressed(lockContext.lockShown)
     }
     WlSessionLock {

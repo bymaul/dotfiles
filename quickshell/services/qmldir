@@ -1,4 +1,5 @@
 singleton HyprBridge 1.0 HyprBridge.qml
+singleton LockIntent 1.0 LockIntent.qml
 singleton Theme 1.0 Theme.qml
 singleton Media 1.0 Media.qml
 singleton Modes 1.0 Modes.qml

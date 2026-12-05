@@ -22,6 +22,11 @@ Singleton {
     property bool criticalFired: false
     property bool actionFired: false
     property bool seenValid: false
+    property bool criticalPending: false
+    property double criticalRetryAt: 0
+    property bool lockReady: false
+    property string pendingCriticalAction: ""
+    signal lockRequested()
 
     onPctChanged: power.evaluate()
     onChargingChanged: {
@@ -121,6 +126,10 @@ Singleton {
             power.criticalFired = false;
             power.actionFired = false;
             power.validSamples = 0;
+            power.criticalPending = false;
+            power.pendingCriticalAction = "";
+            criticalConfirm.stop();
+            criticalLockWait.stop();
             return;
         }
         if (power.battery?.state === UPowerDeviceState.Unknown)
@@ -147,8 +156,30 @@ Singleton {
             power.criticalFired = true;
             Notifs.notify({app: "power", summary: "Battery critical", body: power.criticalBody(p), icon: "battery-caution-symbolic", urgency: NotificationUrgency.Critical, syncId: "battery", timeout: 15000});
         }
-        if (!power.actionFired && p <= crit) {
-            power.actionFired = true;
+        if (p > crit) {
+            power.criticalPending = false;
+            criticalConfirm.stop();
+        } else if (!power.actionFired && !power.criticalPending && Date.now() >= power.criticalRetryAt) {
+            power.criticalPending = true;
+            criticalConfirm.restart();
+        }
+    }
+    Timer {
+        id: criticalConfirm
+        interval: 2000
+        repeat: false
+        onTriggered: {
+            power.criticalPending = false;
+            if (power.actionFired || !Settings.loaded || !power.hasBattery)
+                return;
+            if (power.charging || !UPower.onBattery || !power.discharging)
+                return;
+            const crit = Math.min(Settings.criticalBatteryPct, Settings.lowBatteryPct);
+            if (power.pct > crit || Date.now() < power.criticalRetryAt)
+                return;
+            const tte = power.battery?.timeToEmpty ?? -1;
+            if (power.pct <= 0 && tte > 60)
+                return;
             power.runCriticalAction();
         }
     }
@@ -185,10 +216,9 @@ Singleton {
     }
 
     function lock(): void {
-        if (!power.hasLogind) {
-            Notifs.notify({app: "power", summary: "System lock unavailable", body: "loginctl not found — in-app lock only", timeout: Theme.osdTimeout});
+        power.lockRequested();
+        if (!power.hasLogind)
             return;
-        }
         Quickshell.execDetached(["loginctl", "lock-session"]);
     }
 
@@ -203,18 +233,68 @@ Singleton {
         const action = Settings.criticalBatteryAction;
         if (!["notify", "lock", "suspend", "hibernate", "poweroff"].includes(action))
             return;
-        if (action === "notify" || action === "lock") {
-            if (action === "lock")
-                power.lock();
+        power.actionFired = true;
+        if (action === "notify")
+            return;
+        if (action === "lock") {
+            power.lock();
             return;
         }
-        const cmd = action === "hibernate" ? "hibernate" : action === "poweroff" ? "poweroff" : "suspend";
         if (!power.hasLogind) {
+            power.actionFired = false;
+            power.criticalRetryAt = Date.now() + 60000;
             Notifs.notify({app: "power", summary: "Power action unavailable", body: "systemctl not found", timeout: Theme.osdTimeout});
             return;
         }
+        power.pendingCriticalAction = action;
         power.lock();
-        Quickshell.execDetached(["systemctl", cmd, "-i"]);
+        if (power.lockReady) {
+            power.pendingCriticalAction = "";
+            power.executeCriticalAction(action);
+        } else {
+            criticalLockWait.restart();
+        }
+    }
+    function executeCriticalAction(action: string): void {
+        const cmd = action === "hibernate" ? "hibernate" : action === "poweroff" ? "poweroff" : "suspend";
+        criticalProc.command = ["timeout", "15", "systemctl", cmd, "-i"];
+        criticalProc.running = true;
+    }
+    onLockReadyChanged: {
+        if (!power.lockReady || power.pendingCriticalAction === "")
+            return;
+        const action = power.pendingCriticalAction;
+        power.pendingCriticalAction = "";
+        criticalLockWait.stop();
+        power.executeCriticalAction(action);
+    }
+    Timer {
+        id: criticalLockWait
+        interval: 2000
+        repeat: false
+        onTriggered: {
+            const action = power.pendingCriticalAction;
+            if (action === "")
+                return;
+            power.pendingCriticalAction = "";
+            if (action === "poweroff") {
+                power.executeCriticalAction(action);
+                return;
+            }
+            power.actionFired = false;
+            power.criticalRetryAt = Date.now() + 60000;
+            Notifs.notify({app: "power", summary: "Critical action cancelled", body: "The lock screen did not engage. Plug in the charger.", urgency: NotificationUrgency.Critical, syncId: "battery", timeout: 15000});
+        }
+    }
+    Process {
+        id: criticalProc
+        onExited: exitCode => {
+            if (exitCode === 0)
+                return;
+            power.actionFired = false;
+            power.criticalRetryAt = Date.now() + 60000;
+            Notifs.notify({app: "power", summary: "Critical action failed", body: "systemctl action failed. Plug in the charger.", urgency: NotificationUrgency.Critical, syncId: "battery", timeout: 15000});
+        }
     }
 
     function fmtDur(sec: real): string {

@@ -11,8 +11,7 @@ Item {
     readonly property var mainScreen: Services.Monitors.mainScreen(Quickshell.screens)
     readonly property string mainName: mainScreen && mainScreen.name ? String(mainScreen.name) : ""
     readonly property bool isMain: ownName === "" || mainName === "" || ownName === mainName
-    readonly property string focusedName: Hyprland.focusedMonitor?.name ?? ""
-    readonly property bool claimsFocus: ownName !== "" && (focusedName === "" ? root.isMain : ownName === focusedName)
+    readonly property bool claimsFocus: root.locked && (ownName !== "" || root.isMain)
     onLockedChanged: root.context.surfaceShown(root.locked)
     Component.onCompleted: {
         if (root.locked)

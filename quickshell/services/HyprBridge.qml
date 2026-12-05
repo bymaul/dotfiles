@@ -164,18 +164,10 @@ Singleton {
         const hit = (Hyprland.toplevels?.values ?? []).find(t => t && t.wayland === toplevel) ?? null;
         return hit?.workspace ?? null;
     }
-    function hasWlrFullscreen(name: string): bool {
-        if (typeof name !== "string" || name === "")
-            return false;
-        const wtls = ToplevelManager.toplevels?.values ?? [];
-        return wtls.some(t => t && t.fullscreen === true && (t.screens ?? []).some(s => s && s.name === name));
-    }
     function matchFullscreen(name: string, specialOnly: bool): bool {
         if (typeof name !== "string" || name === "")
             return false;
         if (specialOnly && !bridge.isSpecialActive(name))
-            return false;
-        if (!bridge.hasWlrFullscreen(name))
             return false;
         const htls = Hyprland.toplevels?.values ?? [];
         return htls.some(t => {

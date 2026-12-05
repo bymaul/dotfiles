@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import Quickshell.Services.Notifications
 import Quickshell.Wayland
 import "../components"
 import "../services" as Services
@@ -23,6 +24,7 @@ PanelWindow {
     property var mainScreen: Services.Monitors.mainScreen(Quickshell.screens)
     screen: bar.mainScreen ?? Quickshell.screens[0] ?? null
     readonly property string mainName: bar.mainScreen?.name ?? ""
+    readonly property bool screenFullscreen: Services.HyprBridge.isAnyFullscreen(bar.mainName)
 
     function currentPopupAnchor(): var {
         return Services.HyprBridge.anchorForScreen(bar.focusedName) ?? bar;
@@ -31,6 +33,7 @@ PanelWindow {
         const req = bar.sessionLock ? bar.sessionLock.locked === true : false;
         const shown = bar.lockContext ? bar.lockContext.lockShown === true : false;
         Services.Perf.suspended = req || shown;
+        Services.Power.lockReady = shown && bar.sessionLock?.secure === true;
     }
     Component.onCompleted: {
         bar.syncPerfSuspend();
@@ -39,6 +42,9 @@ PanelWindow {
     Connections {
         target: bar.sessionLock
         function onLockedChanged(): void {
+            bar.syncPerfSuspend();
+        }
+        function onSecureChanged(): void {
             bar.syncPerfSuspend();
         }
     }
@@ -50,7 +56,7 @@ PanelWindow {
     }
 
     implicitHeight: Services.Theme.barHeight
-    exclusiveZone: implicitHeight
+    exclusiveZone: bar.screenFullscreen ? -1 : bar.implicitHeight
     color: Services.Theme.barBg
     BarDivider {}
     WlrLayershell.namespace: "qs-bar"
@@ -65,25 +71,44 @@ PanelWindow {
     function openExclusive(target, returnTo = null): void { popups.openExclusive(target, returnTo); }
     function followPopupAnchor(): void { popups.followPopupAnchor(bar.currentPopupAnchor()); }
 
+    function lockSecure(): bool {
+        return bar.sessionLock ? bar.sessionLock.secure === true : false;
+    }
     function lockScreen(): void {
+        Services.LockIntent.markLocked();
         bar.closePopups();
         if (lockContext && typeof lockContext.reset === "function")
             lockContext.reset();
         if (sessionLock)
             sessionLock.locked = true;
     }
+    property bool pendingSuspend: false
+    property int suspendWaitTicks: 0
     function handlePowerKey(): void {
-        bar.closePopups();
         bar.lockScreen();
         Services.Power.lock();
-        if (Services.Power.hasLogind)
-            suspendDelay.restart();
+        if (!Services.Power.hasLogind)
+            return;
+        bar.pendingSuspend = true;
+        bar.suspendWaitTicks = 0;
     }
     Timer {
-        id: suspendDelay
-        interval: 600
-        repeat: false
-        onTriggered: Quickshell.execDetached(["systemctl", "suspend", "-i"])
+        id: suspendWait
+        interval: 100
+        repeat: true
+        running: bar.pendingSuspend
+        onTriggered: {
+            if (bar.lockContext?.lockShown === true && bar.lockSecure()) {
+                bar.pendingSuspend = false;
+                Quickshell.execDetached(["systemctl", "suspend", "-i"]);
+                return;
+            }
+            bar.suspendWaitTicks += 1;
+            if (bar.suspendWaitTicks >= 20) {
+                bar.pendingSuspend = false;
+                Services.Notifs.notify({app: "power", summary: "Suspend cancelled", body: "The lock screen did not engage.", urgency: NotificationUrgency.Critical, syncId: "power-suspend", timeout: 10000});
+            }
+        }
     }
     function screenshot(mode: string): void {
         const m = typeof mode === "string" ? mode : "";
