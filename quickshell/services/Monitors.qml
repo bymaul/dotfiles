@@ -131,11 +131,11 @@ Singleton {
         return monitors.monitors.filter(m => m && monitors.monitorEnabled(m.name));
     }
     function canDisableMonitor(name: string): bool {
-        if (!monitors.monitorsReady)
+        if (!monitors.monitorsReady || monitors.monitors.length === 0)
             return false;
         const enabled = monitors.enabledMonitors();
         if (enabled.length === 0)
-            return true;
+            return false;
         if (enabled.length > 1)
             return true;
         return enabled[0].name !== name;
@@ -545,9 +545,12 @@ Singleton {
                     if (text.length > 1048576)
                         throw "monitors output too large";
                     const arr = JSON.parse(text);
-                    monitors.monitors = Array.isArray(arr) ? arr : [];
+                    if (Array.isArray(arr))
+                        monitors.monitors = arr;
+                    else
+                        console.warn("quickshell: hyprctl monitors returned non-array, keeping last known monitors");
                 } catch (_) {
-                    monitors.monitors = [];
+                    console.warn("quickshell: hyprctl monitors scan failed, keeping last known monitors");
                 }
                 const live = {};
                 for (const m of monitors.monitors) {
@@ -569,7 +572,7 @@ Singleton {
                 return;
             }
             if (exitCode !== 0) {
-                monitors.monitors = [];
+                console.warn("quickshell: hyprctl monitors scan failed, keeping last known monitors");
                 monitors.monitorsReady = true;
                 monitors.applyScannedMonitors();
             }
@@ -584,8 +587,7 @@ Singleton {
             if (monitorScan.running) {
                 monitorScan.dropNextExit = true;
                 monitorScan.running = false;
-                console.warn("quickshell: hyprctl monitors timed out, using cached state");
-                monitors.monitors = [];
+                console.warn("quickshell: hyprctl monitors timed out, keeping last known monitors");
                 monitors.monitorsReady = true;
                 monitors.applyScannedMonitors();
             }

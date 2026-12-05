@@ -12,6 +12,7 @@ Item {
     property string pendingText: ""
     property bool pendingNewline: true
     property bool hasPending: false
+    property bool timedOut: false
     signal wrote(string file, bool ok)
     function validFile(file: string): bool {
         if (typeof file !== "string" || file === "" || file.length > 512)
@@ -53,10 +54,16 @@ Item {
         root.currentNewline = newline;
         writer.command = ["sh", "-c", 'mkdir -p "$(dirname "$2")"; printf "%s' + (newline ? '\\n' : '') + '" "$1" > "$2.tmp"; mv -f "$2.tmp" "$2"', "qs", text, file];
         writer.running = true;
+        writeTimeout.restart();
     }
     Process {
         id: writer
         onExited: exitCode => {
+            writeTimeout.stop();
+            if (root.timedOut) {
+                root.timedOut = false;
+                return;
+            }
             if (root.hasPending) {
                 const f = root.pendingFile;
                 const t = root.pendingText;
@@ -68,6 +75,22 @@ Item {
             const f = root.currentFile;
             root.busy = false;
             root.wrote(f, exitCode === 0);
+        }
+    }
+    Timer {
+        id: writeTimeout
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (!writer.running)
+                return;
+            root.timedOut = true;
+            writer.running = false;
+            const f = root.currentFile;
+            root.busy = false;
+            root.hasPending = false;
+            root.wrote(f, false);
+            Quickshell.execDetached(["rm", "-f", f + ".tmp"]);
         }
     }
 }

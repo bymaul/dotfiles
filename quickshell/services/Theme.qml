@@ -20,12 +20,25 @@ Singleton {
             return;
         try {
             const parsed = JSON.parse(text);
-            if (parsed && typeof parsed === "object") {
-                root.palette = parsed;
-                root.paletteReady = true;
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+                throw "palette must be an object";
+            if (!parsed.ui || typeof parsed.ui !== "object" || Array.isArray(parsed.ui))
+                throw "palette.ui must be an object";
+            if (parsed.schemes !== undefined) {
+                if (!Array.isArray(parsed.schemes))
+                    throw "palette.schemes must be an array";
+                parsed.schemes = parsed.schemes.filter(s => s && typeof s === "object" && typeof s.id === "string" && s.id !== "" && typeof s.label === "string" && s.label !== "");
+            } else {
+                parsed.schemes = [];
             }
+            if (parsed.active !== undefined && typeof parsed.active !== "string")
+                parsed.active = "vague";
+            if (parsed.label !== undefined && typeof parsed.label !== "string")
+                parsed.label = "";
+            root.palette = parsed;
+            root.paletteReady = true;
         } catch (e) {
-            console.warn("quickshell: palette.json parse failed: " + e);
+            console.warn("quickshell: palette.json rejected: " + e);
         }
     }
 
@@ -45,8 +58,8 @@ Singleton {
     property string danger: root.pick("ui", "red", "#d8647e")
     property string font: "JetBrainsMono Nerd Font Propo"
 
-    readonly property string activeScheme: root.palette.active ?? "vague"
-    readonly property string activeLabel: root.palette.label ?? "Vague"
+    readonly property string activeScheme: typeof root.palette.active === "string" && root.palette.active !== "" ? root.palette.active : "vague"
+    readonly property string activeLabel: typeof root.palette.label === "string" && root.palette.label !== "" ? root.palette.label : "Vague"
     readonly property var schemes: root.palette.schemes ?? []
     readonly property var schemeLabels: root.schemes.map(s => s.label)
     readonly property var swatches: [
@@ -62,21 +75,28 @@ Singleton {
         return hit ? hit.id : "";
     }
     function applyScheme(id) {
-        if (typeof id !== "string" || id === "" || root.applying)
+        if (typeof id !== "string" || id === "")
             return;
         runTheme(["set", id]);
     }
     function wallpaperChanged(path) {
-        if (root.activeScheme !== "wallpaper" || root.applying)
+        if (root.activeScheme !== "wallpaper")
             return;
         if (typeof path === "string" && path !== "")
             runTheme(["set", "wallpaper", "--image", path]);
     }
     property bool applying: false
+    property bool themeTimedOut: false
+    property var pendingThemeArgs: null
     function runTheme(args) {
+        if (root.applying) {
+            root.pendingThemeArgs = args;
+            return;
+        }
         root.applying = true;
         themeProc.command = ["sh", "-c", 'for c in "$HOME/.local/bin/theme" "$HOME/dotfiles/bin/theme"; do [ -x "$c" ] && exec "$c" "$@"; done; exit 99', "theme"].concat(args);
         themeProc.running = true;
+        themeTimeout.restart();
     }
 
     FileView {
@@ -87,10 +107,35 @@ Singleton {
         onTextChanged: root.loadPalette(this.text())
         onLoaded: root.loadPalette(this.text())
     }
+    Timer {
+        id: themeTimeout
+        interval: 30000
+        repeat: false
+        onTriggered: {
+            if (!themeProc.running)
+                return;
+            root.themeTimedOut = true;
+            themeProc.running = false;
+            root.applying = false;
+            root.pendingThemeArgs = null;
+            Notifs.notify({app: "settings", summary: "Theme switch timed out", body: "The theme script did not finish.", syncId: "theme", timeout: 8000});
+        }
+    }
     Process {
         id: themeProc
         onExited: exitCode => {
+            themeTimeout.stop();
+            if (root.themeTimedOut) {
+                root.themeTimedOut = false;
+                return;
+            }
             root.applying = false;
+            if (root.pendingThemeArgs !== null) {
+                const next = root.pendingThemeArgs;
+                root.pendingThemeArgs = null;
+                root.runTheme(next);
+                return;
+            }
             if (exitCode !== 0) {
                 Notifs.notify({app: "settings", summary: "Theme switch failed", body: "Run `theme set <preset>` in a terminal.", syncId: "theme", timeout: 8000});
             }

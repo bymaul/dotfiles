@@ -235,7 +235,7 @@ Singleton {
         const L = [];
         L.push("general {");
         L.push("    lock_cmd = qs ipc call bar lock");
-        L.push("    before_sleep_cmd = loginctl lock-session");
+        L.push("    before_sleep_cmd = qs-lock");
         L.push("    after_sleep_cmd = sleep 1; brightnessctl -r >/dev/null 2>&1; brightnessctl -rd '*:kbd_backlight' >/dev/null 2>&1; hyprctl hyprsunset gamma 100; hyprctl eval 'hl.dispatch(hl.dsp.dpms(\"on\"))'");
         L.push("}");
         L.push("");
@@ -256,14 +256,14 @@ Singleton {
         if (settings.lockTimeout > 0) {
             L.push("listener {");
             L.push("    timeout = " + settings.lockTimeout);
-            L.push("    on-timeout = loginctl lock-session");
+            L.push("    on-timeout = qs ipc call bar lock");
             L.push("}");
             L.push("");
         }
         if (settings.screenOffTimeout > 0) {
             L.push("listener {");
             L.push("    timeout = " + settings.screenOffTimeout);
-            L.push("    on-timeout = loginctl lock-session; hyprctl eval 'hl.dispatch(hl.dsp.dpms(\"off\"))'");
+            L.push("    on-timeout = qs ipc call bar lock; hyprctl eval 'hl.dispatch(hl.dsp.dpms(\"off\"))'");
             L.push("    on-resume = hyprctl eval 'hl.dispatch(hl.dsp.dpms(\"on\"))'");
             L.push("}");
             L.push("");
@@ -271,7 +271,7 @@ Singleton {
         if (settings.suspendTimeout > 0) {
             L.push("listener {");
             L.push("    timeout = " + settings.suspendTimeout);
-            L.push("    on-timeout = loginctl lock-session; systemctl suspend");
+            L.push("    on-timeout = qs-lock-suspend");
             L.push("}");
             L.push("");
         }
@@ -299,10 +299,23 @@ Singleton {
     }
 
     property bool saveQueued: false
+    property int saveFailures: 0
+    property bool saveErrorNotified: false
+    function saveDelayMs(): int {
+        if (settings.saveFailures <= 0)
+            return 800;
+        const delays = [1000, 5000, 30000, 300000];
+        return delays[Math.min(settings.saveFailures - 1, delays.length - 1)];
+    }
     function scheduleSave(): void {
         if (!settings.loaded)
             return;
+        if (settings.saveFailures >= 5) {
+            settings.saveFailures = 0;
+            settings.saveErrorNotified = false;
+        }
         settings.saveQueued = true;
+        saveTimer.interval = settings.saveDelayMs();
         saveTimer.restart();
     }
     Timer {
@@ -320,19 +333,33 @@ Singleton {
                 return;
             }
             settings.saveQueued = false;
-            saver.command = ["sh", "-c", 'mkdir -p "$(dirname "$2")"; printf "%s\\n" "$1" > "$2.tmp"; mv -f "$2.tmp" "$2"; mkdir -p "$(dirname "$4")"; printf "%s\\n" "$3" > "$4.tmp"; mv -f "$4.tmp" "$4"', "qs", JSON.stringify(settings.snapshot()), settings.settingsFile, Monitors.monitorsLua(), Monitors.monitorsLuaFile];
+            saver.command = ["timeout", "10", "sh", "-c", 'mkdir -p "$(dirname "$2")"; printf "%s\\n" "$1" > "$2.tmp"; mv -f "$2.tmp" "$2"; mkdir -p "$(dirname "$4")"; printf "%s\\n" "$3" > "$4.tmp"; mv -f "$4.tmp" "$4"', "qs", JSON.stringify(settings.snapshot()), settings.settingsFile, Monitors.monitorsLua(), Monitors.monitorsLuaFile];
             saver.running = true;
         }
     }
     Process {
         id: saver
         onExited: exitCode => {
-            if (exitCode !== 0) {
-                settings.saveQueued = true;
-                saveTimer.restart();
-            } else if (settings.saveQueued) {
-                saveTimer.restart();
+            if (exitCode === 0) {
+                settings.saveFailures = 0;
+                settings.saveErrorNotified = false;
+                if (settings.saveQueued) {
+                    saveTimer.interval = 800;
+                    saveTimer.restart();
+                }
+                return;
             }
+            settings.saveFailures += 1;
+            settings.saveQueued = true;
+            if (settings.saveFailures >= 5) {
+                if (!settings.saveErrorNotified) {
+                    settings.saveErrorNotified = true;
+                    Notifs.notify({app: "settings", summary: "Settings not saved", body: "Check disk space or permissions.", syncId: "settings-save", timeout: 10000});
+                }
+                return;
+            }
+            saveTimer.interval = settings.saveDelayMs();
+            saveTimer.restart();
         }
     }
     Process {
@@ -428,7 +455,7 @@ Singleton {
     }
     Process {
         id: idleRestarter
-        command: ["sh", "-c", "pkill -x hypridle 2>/dev/null; sleep 0.2; command -v hypridle >/dev/null || exit 0; hypridle >/dev/null 2>&1 &"]
+        command: ["sh", "-c", 'pkill -x hypridle 2>/dev/null; sleep 0.2; if pgrep -f "[q]s-session" >/dev/null; then exit 0; fi; command -v hypridle >/dev/null && hypridle >/dev/null 2>&1 &']
         onExited: exitCode => {
             if (exitCode !== 0)
                 Notifs.notify({app: "settings", summary: "hypridle restart failed", body: "check hypridle.conf", timeout: 5000});
