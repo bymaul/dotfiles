@@ -31,6 +31,7 @@ DeviceListBase {
             root.close();
     }
     onVisibleChanged: {
+        Services.Nmcli.popupOpen = visible;
         if (visible) {
             if (!wasVisible) {
                 root.listError = "";

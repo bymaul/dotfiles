@@ -16,6 +16,11 @@ Singleton {
     property string busySsid: ""
     property string error: ""
     property var pendingNetwork: null
+    property bool popupOpen: false
+    readonly property var wifiDevice: {
+        const devices = Networking.devices?.values ?? [];
+        return devices.find(d => d && d.type === DeviceType.Wifi) ?? null;
+    }
 
     property var _knownNames: []
     property var _rows: []
@@ -357,6 +362,15 @@ Singleton {
         watchdog.restart();
     }
     Connections {
+        target: nmcli.wifiDevice
+        function onConnectedChanged(): void {
+            nmcli.refresh();
+        }
+        function onStateChanged(): void {
+            nmcli.refresh();
+        }
+    }
+    Connections {
         target: nmcli.pendingNetwork
         function onConnectionFailed(reason): void {
             if (nmcli.pendingSsid === "")
@@ -414,9 +428,9 @@ Singleton {
     }
     Timer {
         id: maintTimer
-        interval: 60000
+        interval: 300000
         repeat: true
-        running: true
+        running: !nmcli.popupOpen
         onTriggered: {
             if (!nmcli._refreshBusy && nmcli.wifiEnabled && nmcli.iface !== "")
                 nmcli.refresh();
