@@ -169,7 +169,7 @@ Scope {
     }
     Process {
         id: mkdir
-        command: ["sh", "-c", 'mkdir -p "$1"; chmod 700 "$1"; find "$1" -maxdepth 1 -type f -name "qs-screenshot-*" -mmin +1 -delete 2>/dev/null; mkdir -p "$2"', "qs", root.runtimeDir, root.shotDir]
+        command: ["timeout", "10", "sh", "-c", 'mkdir -p "$1"; chmod 700 "$1"; find "$1" -maxdepth 1 -type f -name "qs-screenshot-*" -mmin +1 -delete 2>/dev/null; mkdir -p "$2"', "qs", root.runtimeDir, root.shotDir]
         onExited: exitCode => {
             if (exitCode !== 0) {
                 Services.Notifs.notify({app: "screenshot", summary: "Screenshot folder unavailable", body: root.shotDir, timeout: 5000});
