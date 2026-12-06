@@ -24,6 +24,7 @@ Singleton {
     property int openSeq: 0
     property int openActiveSeq: -1
     property int openProcessSeq: -1
+    property bool openTimedOut: false
     readonly property string historyFile: Paths.dataPath("notif-history.json")
     readonly property string openScript: `
 app="$1"
@@ -376,6 +377,7 @@ exit 1
     function pumpOpen(): void {
         if (openProcess.running || openDelay.running || notifs.openQueue.length === 0)
             return;
+        notifs.openTimedOut = false;
         notifs.activeOpen = notifs.openQueue[0];
         notifs.openQueue = notifs.openQueue.slice(1);
         notifs.openActiveSeq = ++notifs.openSeq;
@@ -719,7 +721,14 @@ exit 1
     }
     Process {
         id: openProcess
-        onExited: exitCode => notifs.finishOpen(exitCode === 0, notifs.openProcessSeq)
+        onExited: exitCode => {
+            if (notifs.openTimedOut) {
+                notifs.openTimedOut = false;
+                notifs.finishOpen(false, notifs.openProcessSeq);
+                return;
+            }
+            notifs.finishOpen(exitCode === 0, notifs.openProcessSeq);
+        }
     }
     Timer {
         id: openDelay
@@ -743,9 +752,8 @@ exit 1
         onTriggered: {
             if (!openProcess.running)
                 return;
-            const seq = notifs.openProcessSeq;
+            notifs.openTimedOut = true;
             openProcess.running = false;
-            notifs.finishOpen(false, seq);
         }
     }
     function restoreEntry(e): var {
