@@ -635,13 +635,23 @@ exit 1
             }
         });
     }
+    property int persistFailures: 0
+    property bool persistErrorNotified: false
+    function persistDelayMs(): int {
+        if (notifs.persistFailures <= 0)
+            return 1000;
+        const delays = [1000, 5000, 30000, 300000];
+        return delays[Math.min(notifs.persistFailures - 1, delays.length - 1)];
+    }
     function schedulePersist(): void {
+        persistTimer.interval = notifs.persistDelayMs();
         persistTimer.restart();
     }
     function persistHistory(): void {
         if (notifs.historyFile === "" || !notifs.historyLoaded)
             return;
         if (saver.running) {
+            persistTimer.interval = notifs.persistDelayMs();
             persistTimer.restart();
             return;
         }
@@ -658,7 +668,7 @@ exit 1
                     time: h?.time instanceof Date ? h.time.getTime() : Date.now(),
                     syncId: typeof h?.syncId === "string" ? notifs.truncStr(h.syncId, 128) : (h?.syncId ?? null)
                 }));
-        saver.command = ["sh", "-c", 'mkdir -p "$(dirname "$2")"; printf "%s\\n" "$1" > "$2.tmp"; mv -f "$2.tmp" "$2"', "qs", JSON.stringify({version: 2, readSeq: notifs.readSeq, historySeq: notifs.historySeq, history: data}), notifs.historyFile];
+        saver.command = ["timeout", "10", "sh", "-c", 'mkdir -p "$(dirname "$2")"; printf "%s\\n" "$1" > "$2.tmp"; mv -f "$2.tmp" "$2"', "qs", JSON.stringify({version: 2, readSeq: notifs.readSeq, historySeq: notifs.historySeq, history: data}), notifs.historyFile];
         saver.running = true;
     }
     Timer {
@@ -688,8 +698,17 @@ exit 1
     Process {
         id: saver
         onExited: exitCode => {
-            if (exitCode !== 0)
-                persistTimer.restart();
+            if (exitCode === 0) {
+                notifs.persistFailures = 0;
+                notifs.persistErrorNotified = false;
+                return;
+            }
+            notifs.persistFailures += 1;
+            if (notifs.persistFailures >= 5 && !notifs.persistErrorNotified) {
+                notifs.persistErrorNotified = true;
+                notifs.notify({app: "settings", summary: "Notification history not saved", body: "Check disk space or permissions.", syncId: "notif-save", timeout: 10000});
+            }
+            notifs.schedulePersist();
         }
     }
     Process {

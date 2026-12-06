@@ -101,6 +101,10 @@ BasePopup {
     property bool historyLoading: false
     property bool historyRewriting: false
     property bool historyRewriteQueued: false
+    property bool historyBackoff: false
+    property int historyFailures: 0
+    property bool historyErrorNotified: false
+    readonly property int historyQueueMax: 500
     readonly property string historyFile: Services.Paths.dataPath("launch-history.jsonl")
     onHistoryLoadedChanged: {
         if (root.visible)
@@ -170,21 +174,35 @@ BasePopup {
     function writeCommand(lines: var, append: bool): var {
         return ["timeout", "10", "sh", "-c", 'mkdir -p "$(dirname "$2")"; printf "%s\\n" "$1" ' + (append ? ">>" : ">") + ' "$2"', "qs", lines.join("\n"), root.historyFile];
     }
+    function historyDelayMs(): int {
+        if (root.historyFailures <= 0)
+            return 5000;
+        const delays = [5000, 30000, 300000];
+        return delays[Math.min(root.historyFailures - 1, delays.length - 1)];
+    }
+    function retryHistory(): void {
+        root.historyBackoff = false;
+        root.pumpWrites();
+    }
     function appendLines(lines: var): void {
         for (const l of lines)
             root.historyRetryQueue.push(l);
+        if (root.historyRetryQueue.length > root.historyQueueMax)
+            root.historyRetryQueue = root.historyRetryQueue.slice(-root.historyQueueMax);
         root.pumpWrites();
     }
     function pumpWrites(): void {
-        if (root.historyFile === "")
+        if (root.historyFile === "" || root.historyBackoff)
             return;
-        if (historyWriter.running || root.historyRewriting || root.historyRetryQueue.length === 0)
+        if (historyWriter.running || root.historyRewriting)
             return;
         if (root.historyRewriteQueued) {
             root.historyRewriteQueued = false;
             root.writeFull();
             return;
         }
+        if (root.historyRetryQueue.length === 0)
+            return;
         root.historyActiveBatch = root.historyRetryQueue.slice(0, 50);
         root.historyRetryQueue = root.historyRetryQueue.slice(50);
         historyWriter.command = root.writeCommand(root.historyActiveBatch, true);
@@ -255,15 +273,31 @@ BasePopup {
     Process {
         id: historyWriter
         onExited: exitCode => {
+            const wasRewrite = root.historyRewriting;
+            root.historyRewriting = false;
             if (exitCode !== 0) {
-                root.historyRetryQueue = root.historyActiveBatch.concat(root.historyRetryQueue);
+                if (wasRewrite) {
+                    root.historyRewriteQueued = true;
+                } else {
+                    const combined = root.historyActiveBatch.concat(root.historyRetryQueue);
+                    root.historyRetryQueue = combined.length > root.historyQueueMax ? combined.slice(-root.historyQueueMax) : combined;
+                }
                 root.historyActiveBatch = [];
-                root.historyRewriting = false;
+                root.historyFailures += 1;
+                if (root.historyFailures >= 5 && !root.historyErrorNotified) {
+                    root.historyErrorNotified = true;
+                    Services.Notifs.notify({app: "launcher", summary: "Launch history not saved", body: "Check disk space or permissions.", syncId: "launch-history", timeout: 10000});
+                }
+                root.historyBackoff = true;
+                historyRetryTimer.interval = root.historyDelayMs();
                 historyRetryTimer.restart();
                 return;
             }
+            root.historyFailures = 0;
+            root.historyErrorNotified = false;
+            root.historyBackoff = false;
+            historyRetryTimer.stop();
             root.historyActiveBatch = [];
-            root.historyRewriting = false;
             if (root.historyRewriteQueued) {
                 root.historyRewriteQueued = false;
                 root.writeFull();
@@ -276,7 +310,7 @@ BasePopup {
         id: historyRetryTimer
         interval: 5000
         repeat: false
-        onTriggered: root.pumpWrites()
+        onTriggered: root.retryHistory()
     }
     function refreshApps(): void {
         if (root.visible && !root.cmdMode) {
