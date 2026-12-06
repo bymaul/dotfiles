@@ -41,6 +41,7 @@ Scope {
     property bool dirsReady: false
     property int stillAttempts: 0
     property int captureSeq: 0
+    property int stillGeneration: 0
     readonly property bool pickerActive: picker.visible || chooser.visible
     readonly property bool pickerCovered: (picker.visible && picker.stillReady) || chooser.visible
     function stamp(): string {
@@ -132,7 +133,10 @@ Scope {
         const w = root.snapScreen?.width ?? root.targetScreen?.width ?? 0;
         if (src.width > 0 && w > 0)
             root.lastScale = src.width / w;
+        const gen = root.stillGeneration;
         captureView.grabToImage(result => {
+            if (gen !== root.stillGeneration)
+                return;
             if (!result) {
                 if (root.stillAttempts < 6 && captureWin.visible) {
                     root.stillAttempts += 1;
@@ -239,6 +243,7 @@ Scope {
         }
     }
     function freezeStill(): void {
+        root.stillGeneration += 1;
         root.tmpFile = root.runtimeDir + "/qs-screenshot-" + root.stamp() + ".png";
         captureView.captureSource = root.snapScreen ?? root.targetScreen;
         if (!captureView.captureSource) {
