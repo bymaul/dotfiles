@@ -41,9 +41,9 @@ BasePopup {
         const home = Quickshell.env("HOME") ?? "";
         if (home !== "")
             return home + "/.cache";
-        return "/tmp";
+        return "";
     }
-    property string clipTmp: root.runtimeDir + "/qs-emoji-clip-restore"
+    property string clipTmp: root.runtimeDir === "" ? "" : root.runtimeDir + "/qs-emoji-clip-restore"
     function validAddress(addr: string): bool {
         return PasteUtils.validAddress(addr);
     }
@@ -216,8 +216,10 @@ BasePopup {
         }
         if (typeof entry.ch !== "string" || entry.ch === "" || entry.ch.length > 32)
             return;
-        if (root.clipTmp === "" || !root.clipTmp.endsWith("/qs-emoji-clip-restore"))
+        if (root.clipTmp === "" || !root.clipTmp.endsWith("/qs-emoji-clip-restore")) {
+            Services.Notifs.notify({app: "emoji", summary: "Emoji unavailable", body: "No private runtime directory", timeout: Services.Theme.osdTimeout});
             return;
+        }
         root.recordEmoji(entry.ch);
         root.pendingEmoji = entry.ch;
         saveProbe.command = ["sh", "-c", 'f="$1"; e="$2"; cliphist list 2>/dev/null | head -n 1 | cut -f1 > "$f.maxid"; rm -f "$f" "$f.type"; if t=$(wl-paste --list-types 2>/dev/null | head -n 1) && [ -n "$t" ]; then printf "%s" "$t" > "$f.type"; wl-paste -t "$t" > "$f" 2>/dev/null || rm -f "$f" "$f.type"; fi; printf "%s" "$e" | wl-copy', "qs", root.clipTmp, entry.ch];
