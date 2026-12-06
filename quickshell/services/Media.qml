@@ -72,6 +72,7 @@ Singleton {
     property bool brightnessAvailable: true
     property bool brightnessPollEnabled: false
     property int brightnessFailures: 0
+    property bool brightnessTimedOut: false
     function osd(opts): void {
         Notifs.notify(Object.assign({timeout: Theme.osdTimeout}, opts));
     }
@@ -345,7 +346,7 @@ Singleton {
         }
         stdout: StdioCollector {
             onStreamFinished: {
-                if (media.pendingBrightness >= 0 || media.queuedBrightness >= 0)
+                if (media.brightnessTimedOut || media.pendingBrightness >= 0 || media.queuedBrightness >= 0)
                     return;
                 const lines = String(text ?? "").split("\n").map(l => l.trim()).filter(l => l !== "");
                 const line = lines.find(l => l.includes(",backlight,")) ?? lines[0] ?? "";
@@ -364,6 +365,10 @@ Singleton {
             }
         }
         onExited: exitCode => {
+            if (media.brightnessTimedOut) {
+                media.brightnessTimedOut = false;
+                return;
+            }
             if (exitCode !== 0)
                 media.markBrightnessUnavailable();
         }
@@ -373,10 +378,11 @@ Singleton {
         interval: 10000
         repeat: false
         onTriggered: {
-            if (brightnessProbe.running) {
-                brightnessProbe.running = false;
-                media.markBrightnessUnavailable();
-            }
+            if (!brightnessProbe.running)
+                return;
+            media.brightnessTimedOut = true;
+            brightnessProbe.running = false;
+            media.markBrightnessUnavailable();
         }
     }
 }
