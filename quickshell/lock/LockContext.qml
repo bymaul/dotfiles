@@ -121,6 +121,10 @@ Scope {
     function lockedCountdown(leftMs: real): string {
         return "Account locked — " + U.fmtTimeout(Math.max(1, Math.ceil(leftMs / 1000))) + " left";
     }
+    function cleanAuthMessage(value): string {
+        const s = typeof value === "string" ? value : String(value ?? "");
+        return s.replace(/[\x00-\x1F\x7F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 240);
+    }
     function showWaitMessage(wrong: bool): void {
         root.showFailure = false;
         root.rateLimited = true;
@@ -292,13 +296,16 @@ Scope {
                     root.authMessage = "Authentication unavailable — try again";
                 }
             } else if (messageIsError) {
-                root.authMessage = message;
+                const text = root.cleanAuthMessage(message);
+                if (text !== "")
+                    root.authMessage = text;
             }
         }
         onError: error => {
             pamWatchdog.stop();
             root.currentText = "";
-            root.authMessage = "Auth error: " + error;
+            const detail = root.cleanAuthMessage(error);
+            root.authMessage = detail !== "" ? "Auth error: " + detail : "Authentication unavailable - try again";
             root.unlockInProgress = false;
         }
         onCompleted: result => {

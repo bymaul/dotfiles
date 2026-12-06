@@ -277,6 +277,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             visible: root.context.statusText !== ""
             text: root.context.statusText
+            textFormat: Text.PlainText
             color: root.context.statusKind === "danger" ? Services.Theme.danger : root.context.statusKind === "warn" ? Services.Theme.warn : Services.Theme.fg
             font.family: Services.Theme.font
             font.pixelSize: Services.Theme.px12
