@@ -505,7 +505,13 @@ exit 1
             return "\uE000" + (tags.length - 1) + "\uE001";
         };
         s = s.replace(/<\/?(?:b|i|u)>/gi, keep);
-        s = s.replace(/<a\s+href="[^"]*">|<\/a>|<img\s+src="[^"]*"\s*\/?>/gi, keep);
+        s = s.replace(/<a\s+href="([^"]*)">/gi, function (m, href) {
+                return keep(/^https?:\/\//i.test(href) ? m : '<a href="#">');
+            });
+        s = s.replace(/<\/a>/gi, keep);
+        s = s.replace(/<img\s+src="([^"]*)"\s*\/?>/gi, function (m, src) {
+                return /^https?:\/\//i.test(src) ? keep(m) : "";
+            });
         s = s.replace(/&(?!amp;|lt;|gt;|quot;|#\d+;|#x[0-9a-fA-F]+;)/g, "&amp;");
         s = s.replace(/</g, "&lt;").replace(/>/g, "&gt;");
         s = s.replace(/\uE000(\d+)\uE001/g, function (m, k) {
