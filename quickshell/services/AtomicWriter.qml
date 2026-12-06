@@ -13,6 +13,7 @@ Item {
     property bool pendingNewline: true
     property bool hasPending: false
     property bool timedOut: false
+    property int retryAttempts: 0
     signal wrote(string file, bool ok)
     function validFile(file: string): bool {
         if (typeof file !== "string" || file === "" || file.length > 512)
@@ -38,9 +39,13 @@ Item {
             root.hasPending = true;
             return;
         }
+        root.retryAttempts = 0;
+        root.hasPending = false;
+        retryTimer.stop();
         root.start(file, text, newline ?? true);
     }
     function start(file: string, text: string, newline: bool): void {
+        retryTimer.stop();
         if (!root.validFile(file)) {
             console.warn("quickshell: AtomicWriter rejecting invalid file path");
             root.busy = false;
@@ -64,6 +69,7 @@ Item {
                 root.timedOut = false;
                 return;
             }
+            root.retryAttempts = 0;
             if (root.hasPending) {
                 const f = root.pendingFile;
                 const t = root.pendingText;
@@ -78,6 +84,20 @@ Item {
         }
     }
     Timer {
+        id: retryTimer
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (root.busy || !root.hasPending)
+                return;
+            const f = root.pendingFile;
+            const t = root.pendingText;
+            const n = root.pendingNewline;
+            root.hasPending = false;
+            root.start(f, t, n);
+        }
+    }
+    Timer {
         id: writeTimeout
         interval: 5000
         repeat: false
@@ -88,9 +108,16 @@ Item {
             writer.running = false;
             const f = root.currentFile;
             root.busy = false;
-            root.hasPending = false;
             root.wrote(f, false);
             Quickshell.execDetached(["rm", "-f", f + ".tmp"]);
+            if (root.hasPending && root.retryAttempts < 2) {
+                root.retryAttempts += 1;
+                retryTimer.restart();
+            } else if (root.hasPending) {
+                const pending = root.pendingFile;
+                root.hasPending = false;
+                root.wrote(pending, false);
+            }
         }
     }
 }
