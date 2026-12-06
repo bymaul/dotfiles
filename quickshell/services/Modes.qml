@@ -71,7 +71,7 @@ Singleton {
     }
     Process {
         id: caffeineCheck
-        command: ["sh", "-c", "command -v systemd-inhibit >/dev/null"]
+        command: ["timeout", "5", "sh", "-c", "command -v systemd-inhibit >/dev/null"]
         onExited: exitCode => {
             if (exitCode !== 0)
                 Notifs.notify({app: "caffeine", summary: "Caffeine unavailable", body: "systemd-inhibit not found", timeout: Theme.osdTimeout});
@@ -103,7 +103,7 @@ Singleton {
     }
     Process {
         id: staleLockCleanup
-        command: ["sh", "-c", "ps -eo pid=,ppid=,args= | awk '$2 == 1 && /systemd-inhibit/ && /--who=Quickshell/ && /sleep infinity/ {print $1}' | xargs -r kill"]
+        command: ["timeout", "5", "sh", "-c", "ps -eo pid=,ppid=,args= | awk '$2 == 1 && /systemd-inhibit/ && /--who=Quickshell/ && /sleep infinity/ {print $1}' | xargs -r kill"]
         Component.onCompleted: staleLockCleanup.running = true
     }
     AtomicWriter {
