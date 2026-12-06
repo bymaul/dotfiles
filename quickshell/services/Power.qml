@@ -436,6 +436,7 @@ Singleton {
     property bool asusHasChargeControl: false
     readonly property bool asusAvailable: power.asusHasAsusctl
     readonly property string asusProfileLabel: power.asusProfile !== "" ? power.asusProfile : "unknown"
+    property var asusQueue: []
 
     function refreshAsus(): void {
         if (!asusProbe.running)
@@ -461,8 +462,7 @@ Singleton {
         if (!power.asusHasAsusctl)
             return;
         power.asusProfile = name;
-        Quickshell.execDetached(["asusctl", "profile", "set", name]);
-        asusRefreshSoon.restart();
+        power.queueAsus("profile", "Profile change", ["asusctl", "profile", "set", name], quiet);
     }
 
     function setAsusChargeLimit(v: real): void {
@@ -472,8 +472,41 @@ Singleton {
         if (next === power.asusChargeLimit)
             return;
         power.asusChargeLimit = next;
-        Quickshell.execDetached(["asusctl", "battery", "limit", String(next)]);
-        asusRefreshSoon.restart();
+        power.queueAsus("limit", "Charge limit change", ["asusctl", "battery", "limit", String(next)], false);
+    }
+
+    function queueAsus(key: string, label: string, command: var, quiet: bool): void {
+        const job = {key: key, label: label, command: command, quiet: !!quiet};
+        power.asusQueue = [...power.asusQueue.filter(j => j.key !== key), job];
+        power.pumpAsus();
+    }
+
+    function pumpAsus(): void {
+        if (asusWrite.running || power.asusQueue.length === 0)
+            return;
+        const job = power.asusQueue[0];
+        power.asusQueue = power.asusQueue.slice(1);
+        asusWrite.jobLabel = job.label;
+        asusWrite.jobQuiet = job.quiet;
+        asusWrite.command = ["timeout", "10"].concat(job.command);
+        asusWrite.running = true;
+    }
+    Process {
+        id: asusWrite
+        property string jobLabel: ""
+        property bool jobQuiet: false
+        onExited: exitCode => {
+            if (exitCode !== 0) {
+                if (!asusWrite.jobQuiet) {
+                    const body = exitCode === 124 ? "asusctl did not respond" : "asusctl rejected the change";
+                    Notifs.notify({app: "settings", summary: asusWrite.jobLabel + " failed", body: body, syncId: "asus-write", timeout: 8000});
+                }
+                power.refreshAsus();
+            } else {
+                asusRefreshSoon.restart();
+            }
+            power.pumpAsus();
+        }
     }
 
     Timer {
