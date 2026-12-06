@@ -222,14 +222,20 @@ BasePopup {
         }
         root.recordEmoji(entry.ch);
         root.pendingEmoji = entry.ch;
+        root.saveTimedOut = false;
         saveProbe.command = ["sh", "-c", 'umask 077; f="$1"; e="$2"; rm -f "$f" "$f.type" "$f.maxid"; cliphist list 2>/dev/null | head -n 1 | cut -f1 > "$f.maxid"; if t=$(wl-paste --list-types 2>/dev/null | head -n 1) && [ -n "$t" ]; then printf "%s" "$t" > "$f.type"; wl-paste -t "$t" > "$f" 2>/dev/null || rm -f "$f" "$f.type"; fi; printf "%s" "$e" | wl-copy', "qs", root.clipTmp, entry.ch];
         saveProbe.running = true;
         saveTimeout.restart();
     }
+    property bool saveTimedOut: false
     Process {
         id: saveProbe
         onExited: exitCode => {
             saveTimeout.stop();
+            if (root.saveTimedOut) {
+                root.saveTimedOut = false;
+                return;
+            }
             if (exitCode !== 0) {
                 Services.Notifs.notify({app: "emoji", summary: "Copy failed", body: "wl-copy failed", timeout: 5000});
                 return;
@@ -243,10 +249,11 @@ BasePopup {
         interval: 8000
         repeat: false
         onTriggered: {
-            if (saveProbe.running) {
-                saveProbe.running = false;
-                Services.Notifs.notify({app: "emoji", summary: "Copy timed out", body: "wl-copy hung", timeout: 5000});
-            }
+            if (!saveProbe.running)
+                return;
+            root.saveTimedOut = true;
+            saveProbe.running = false;
+            Services.Notifs.notify({app: "emoji", summary: "Copy timed out", body: "wl-copy hung", timeout: 5000});
         }
     }
     Timer {
