@@ -26,6 +26,8 @@ Singleton {
     property var _rows: []
     property bool _refreshBusy: false
     property string _refreshError: ""
+    property bool _refreshQueued: false
+    property bool _refreshAborted: false
     property var _connectCb: null
     property string _connectErr: ""
     property int _pollCount: 0
@@ -175,20 +177,44 @@ Singleton {
         const line = nmcli.firstLine(t);
         return line !== "" ? line : "Connection failed - try again";
     }
+    function refreshStagesRunning(): bool {
+        return devProc.running || radioProc.running || listProc.running || profProc.running || connProc.running;
+    }
+    function consumeQueuedRefresh(): void {
+        if (!nmcli._refreshQueued)
+            return;
+        nmcli._refreshQueued = false;
+        nmcli.refresh();
+    }
+    function refreshStageReady(): bool {
+        if (nmcli._refreshAborted) {
+            nmcli.finishRefresh();
+            return false;
+        }
+        return nmcli._refreshBusy;
+    }
     function finishRefresh(): void {
-        watchdog.stop();
+        refreshWatchdog.stop();
         nmcli._refreshBusy = false;
         nmcli.scanning = pollTimer.running;
         nmcli.refreshing = false;
         nmcli.error = nmcli._refreshError;
+        if (nmcli.refreshStagesRunning())
+            return;
+        nmcli._refreshAborted = false;
+        nmcli.consumeQueuedRefresh();
     }
     function refresh(): void {
-        if (nmcli._refreshBusy)
+        if (nmcli._refreshBusy || nmcli.refreshStagesRunning()) {
+            nmcli._refreshQueued = true;
             return;
+        }
+        nmcli._refreshQueued = false;
         nmcli._refreshBusy = true;
         nmcli.refreshing = true;
         nmcli._refreshError = "";
-        watchdog.restart();
+        nmcli._refreshAborted = false;
+        refreshWatchdog.restart();
         devProc.running = true;
     }
     function rescan(): void {
@@ -477,18 +503,45 @@ Singleton {
             nmcli._reconnectAttempts = 0;
             nmcli._pollCount = 0;
             pollTimer.stop();
+            if (!nmcli._refreshBusy) {
+                if (nmcli._refreshError === "")
+                    nmcli._refreshError = "Wi-Fi refresh timed out";
+                nmcli.finishRefresh();
+            }
+        }
+    }
+    Timer {
+        id: refreshWatchdog
+        interval: 15000
+        repeat: false
+        onTriggered: {
+            if (!nmcli._refreshBusy)
+                return;
+            nmcli._refreshAborted = true;
             if (nmcli._refreshError === "")
                 nmcli._refreshError = "Wi-Fi refresh timed out";
-            nmcli.finishRefresh();
+            const stages = [devProc, radioProc, listProc, profProc, connProc];
+            let killed = false;
+            for (const p of stages) {
+                if (!p.running)
+                    continue;
+                p.running = false;
+                p.signal(9);
+                killed = true;
+            }
+            if (!killed)
+                nmcli.finishRefresh();
         }
     }
     Process {
         id: devProc
-        command: ["timeout", "10", "nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device", "status"]
+        command: ["timeout", "-k", "2", "10", "nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device", "status"]
         stdout: StdioCollector {
             id: devOut
         }
         onExited: exitCode => {
+            if (!nmcli.refreshStageReady())
+                return;
             if (exitCode === 0 && devOut.text.trim() !== "") {
                 let iface = "";
                 let wired = null;
@@ -513,62 +566,74 @@ Singleton {
             } else {
                 nmcli._refreshError = "Wi-Fi status unavailable";
             }
+            refreshWatchdog.restart();
             if (!radioProc.running)
                 radioProc.running = true;
         }
     }
     Process {
         id: radioProc
-        command: ["timeout", "10", "nmcli", "radio", "wifi"]
+        command: ["timeout", "-k", "2", "10", "nmcli", "radio", "wifi"]
         stdout: StdioCollector {
             id: radioOut
         }
         onExited: exitCode => {
+            if (!nmcli.refreshStageReady())
+                return;
             if (exitCode === 0 && radioOut.text.trim() !== "")
                 nmcli.wifiEnabled = radioOut.text.trim() === "enabled";
             else if (nmcli._refreshError === "")
                 nmcli._refreshError = "Wi-Fi radio state unavailable";
+            refreshWatchdog.restart();
             if (!listProc.running)
                 listProc.running = true;
         }
     }
     Process {
         id: listProc
-        command: ["timeout", "10", "nmcli", "-t", "-f", "SSID,BSSID,SIGNAL,SECURITY,IN-USE", "device", "wifi", "list", "--rescan", "no"]
+        command: ["timeout", "-k", "2", "10", "nmcli", "-t", "-f", "SSID,BSSID,SIGNAL,SECURITY,IN-USE", "device", "wifi", "list", "--rescan", "no"]
         stdout: StdioCollector {
             id: listOut
         }
         onExited: exitCode => {
+            if (!nmcli.refreshStageReady())
+                return;
             if (exitCode === 0 && listOut.text.trim() !== "")
                 nmcli._rows = nmcli.parseWifiList(listOut.text);
             else if (nmcli._refreshError === "")
                 nmcli._refreshError = "Network list unavailable";
+            refreshWatchdog.restart();
             if (!profProc.running)
                 profProc.running = true;
         }
     }
     Process {
         id: profProc
-        command: ["timeout", "10", "nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"]
+        command: ["timeout", "-k", "2", "10", "nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"]
         stdout: StdioCollector {
             id: profOut
         }
         onExited: exitCode => {
+            if (!nmcli.refreshStageReady())
+                return;
             if (exitCode === 0 && profOut.text.trim() !== "")
                 nmcli._knownNames = nmcli.parseProfiles(profOut.text);
             else if (nmcli._refreshError === "")
                 nmcli._refreshError = "Known networks unavailable";
+            refreshWatchdog.restart();
             if (!connProc.running)
                 connProc.running = true;
         }
     }
     Process {
         id: connProc
-        command: ["timeout", "10", "nmcli", "connectivity"]
+        command: ["timeout", "-k", "2", "10", "nmcli", "connectivity"]
         stdout: StdioCollector {
             id: connOut
         }
         onExited: exitCode => {
+            if (!nmcli.refreshStageReady())
+                return;
             if (exitCode === 0 && connOut.text.trim() !== "") {
                 const s = String(connOut.text ?? "").trim().toLowerCase();
                 if (s === "none")
