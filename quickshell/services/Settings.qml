@@ -479,7 +479,7 @@ Singleton {
     }
     Process {
         id: idleRestarter
-        command: ["sh", "-c", 'pkill -x hypridle 2>/dev/null; sleep 0.2; if pgrep -f "[q]s-session" >/dev/null; then exit 0; fi; command -v hypridle >/dev/null && hypridle >/dev/null 2>&1 &']
+        command: ["timeout", "5", "sh", "-c", 'pkill -x hypridle 2>/dev/null; sleep 0.2; if pgrep -f "[q]s-session" >/dev/null; then exit 0; fi; command -v hypridle >/dev/null && hypridle >/dev/null 2>&1 &']
         onExited: exitCode => {
             if (exitCode !== 0)
                 Notifs.notify({app: "settings", summary: "hypridle restart failed", body: "check hypridle.conf", timeout: 5000});
