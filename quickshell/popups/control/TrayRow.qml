@@ -15,7 +15,7 @@ Rectangle {
     property var menuStack: []
 
     readonly property bool inMenu: currentMenu !== null
-    readonly property var entries: inMenu ? menuOpener.children.values : SystemTray.items.values
+    readonly property var entries: inMenu ? (menuOpener.children?.values ?? []) : (SystemTray.items?.values ?? [])
     readonly property int entryCount: entries.length
     readonly property int listCap: 6 * 28 + 5 * Services.Theme.listSpacing
 
@@ -46,8 +46,13 @@ Rectangle {
     }
 
     onSelectionChanged: {
-        if (expanded)
-            entryList.positionViewAtIndex(selection, ListView.Contain)
+        if (!expanded || entryCount === 0)
+            return;
+        entryList.positionViewAtIndex(Math.max(0, Math.min(selection, entryCount - 1)), ListView.Contain);
+    }
+    onEntryCountChanged: {
+        if (root.entryCount > 0)
+            root.clampSelection();
     }
 
     QsMenuOpener {
@@ -88,7 +93,7 @@ Rectangle {
         }
 
         const e = entries[selection];
-        if (!e)
+        if (!e || !root.selectable(e))
             return;
 
         if (!inMenu) {
@@ -122,7 +127,7 @@ Rectangle {
         }
 
         const e = entries[selection];
-        if (!e)
+        if (!e || !root.selectable(e))
             return;
 
         if (!inMenu && e.hasMenu) {
@@ -139,7 +144,12 @@ Rectangle {
         if (menuStack.length > 0) {
             const level = menuStack[menuStack.length - 1];
             menuStack = menuStack.slice(0, -1);
-            currentMenu = level.menu;
+            if (level && level.menu) {
+                currentMenu = level.menu;
+            } else {
+                currentMenu = null;
+                menuOwner = null;
+            }
             selection = 0;
             clampSelection();
         } else if (inMenu) {
@@ -162,7 +172,8 @@ Rectangle {
     }
 
     function clean(text: string): string {
-        return (text ?? "").replace(/&([^&])/g, "$1").trim();
+        const s = String(text ?? "").replace(/&([^&])/g, "$1").replace(/[\x00-\x1F\x7F]/g, " ").replace(/\s+/g, " ").trim();
+        return s.length > 256 ? s.slice(0, 256) : s;
     }
 
     function rowHeight(e: var): int {
@@ -192,7 +203,9 @@ Rectangle {
             selection = 0;
             return;
         }
-        if (selection >= entryCount)
+        if (selection < 0)
+            selection = 0;
+        else if (selection >= entryCount)
             selection = entryCount - 1;
         if (!selectable(entries[selection])) {
             for (let i = 0; i < entryCount; i++) {
@@ -205,7 +218,7 @@ Rectangle {
     }
 
     function openMenuFor(item: var) {
-        if (!item || !item.hasMenu)
+        if (!item || !item.hasMenu || !item.menu)
             return;
         menuOwner = item;
         menuStack = [];
@@ -222,7 +235,7 @@ Rectangle {
     }
 
     function diveSubmenu(entry: var) {
-        if (!entry || !entry.hasChildren)
+        if (!entry || !entry.hasChildren || menuStack.length >= 8)
             return;
         menuStack = [...menuStack, { menu: currentMenu, label: labelFor(entry) }];
         currentMenu = entry;
@@ -252,6 +265,7 @@ Rectangle {
             leftPadding: 8
             topPadding: 4
             text: [root.trayLabel(root.menuOwner), ...root.menuStack.map(s => s.label)].join(" / ")
+            textFormat: Text.PlainText
             color: root.menuStack.length > 0 ? Services.Theme.dim : Services.Theme.accent
         }
 
@@ -324,7 +338,9 @@ Rectangle {
 
             onModelChanged: {
                 contentY = 0;
-                positionViewAtIndex(root.selection, ListView.Contain);
+                root.clampSelection();
+                if (root.entryCount > 0)
+                    positionViewAtIndex(root.selection, ListView.Contain);
             }
 
             WheelHandler {
@@ -446,6 +462,7 @@ Rectangle {
                             width: parent.width - entryRow.leadingWidth
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.labelFor(entryRow.modelData)
+                            textFormat: Text.PlainText
                             elide: Text.ElideRight
                             color: entryRow.isSelected ? Services.Theme.accentFg : entryRow.isDisabled ? Services.Theme.dim : Services.Theme.fg
                             opacity: entryRow.isDisabled ? 0.5 : 1
