@@ -172,7 +172,7 @@ BasePopup {
             delete root.historyCounts[k];
     }
     function writeCommand(lines: var, append: bool): var {
-        return ["timeout", "10", "sh", "-c", 'mkdir -p "$(dirname "$2")"; printf "%s\\n" "$1" ' + (append ? ">>" : ">") + ' "$2"', "qs", lines.join("\n"), root.historyFile];
+        return ["timeout", "10", "sh", "-c", 'umask 077; d=$(dirname "$2"); mkdir -p "$d"; chmod 700 "$d"; printf "%s\\n" "$1" ' + (append ? ">>" : ">") + ' "$2"; chmod 600 "$2"', "qs", lines.join("\n"), root.historyFile];
     }
     function historyDelayMs(): int {
         if (root.historyFailures <= 0)

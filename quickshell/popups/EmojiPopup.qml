@@ -222,7 +222,7 @@ BasePopup {
         }
         root.recordEmoji(entry.ch);
         root.pendingEmoji = entry.ch;
-        saveProbe.command = ["sh", "-c", 'f="$1"; e="$2"; cliphist list 2>/dev/null | head -n 1 | cut -f1 > "$f.maxid"; rm -f "$f" "$f.type"; if t=$(wl-paste --list-types 2>/dev/null | head -n 1) && [ -n "$t" ]; then printf "%s" "$t" > "$f.type"; wl-paste -t "$t" > "$f" 2>/dev/null || rm -f "$f" "$f.type"; fi; printf "%s" "$e" | wl-copy', "qs", root.clipTmp, entry.ch];
+        saveProbe.command = ["sh", "-c", 'umask 077; f="$1"; e="$2"; rm -f "$f" "$f.type" "$f.maxid"; cliphist list 2>/dev/null | head -n 1 | cut -f1 > "$f.maxid"; if t=$(wl-paste --list-types 2>/dev/null | head -n 1) && [ -n "$t" ]; then printf "%s" "$t" > "$f.type"; wl-paste -t "$t" > "$f" 2>/dev/null || rm -f "$f" "$f.type"; fi; printf "%s" "$e" | wl-copy', "qs", root.clipTmp, entry.ch];
         saveProbe.running = true;
         saveTimeout.restart();
     }
@@ -267,7 +267,7 @@ BasePopup {
         interval: 500
         repeat: false
         onTriggered: {
-            restoreProbe.command = ["sh", "-c", 'f="$1"; e="$2"; if [ "$(wl-paste 2>/dev/null)" != "$e" ]; then rm -f "$f" "$f.type" "$f.maxid" "$f.all"; exit 0; fi; if [ -f "$f.type" ] && [ -f "$f" ]; then t=$(cat "$f.type"); case "$t" in text/*|TEXT|STRING|UTF8_STRING) wl-copy < "$f";; *) wl-copy -t "$t" < "$f";; esac 2>/dev/null || wl-copy < "$f"; else wl-copy --clear; fi; sleep 0.3; cliphist list 2>/dev/null > "$f.all"; line=$(grep -F -- "$e" "$f.all" 2>/dev/null | tail -n 1); [ -n "$line" ] && printf "%s\\n" "$line" | cliphist delete; rm -f "$f" "$f.type" "$f.maxid" "$f.all"', "qs", root.clipTmp, root.pendingEmoji];
+            restoreProbe.command = ["sh", "-c", 'umask 077; f="$1"; e="$2"; if [ "$(wl-paste 2>/dev/null)" != "$e" ]; then rm -f "$f" "$f.type" "$f.maxid" "$f.all"; exit 0; fi; if [ -f "$f.type" ] && [ -f "$f" ]; then t=$(cat "$f.type"); case "$t" in text/*|TEXT|STRING|UTF8_STRING) wl-copy < "$f";; *) wl-copy -t "$t" < "$f";; esac 2>/dev/null || wl-copy < "$f"; else wl-copy --clear; fi; sleep 0.3; cliphist list 2>/dev/null > "$f.all"; line=$(grep -F -- "$e" "$f.all" 2>/dev/null | tail -n 1); [ -n "$line" ] && printf "%s\\n" "$line" | cliphist delete; rm -f "$f" "$f.type" "$f.maxid" "$f.all"', "qs", root.clipTmp, root.pendingEmoji];
             restoreProbe.running = true;
             restoreTimeout.restart();
         }

@@ -340,7 +340,7 @@ Singleton {
                 return;
             }
             settings.saveQueued = false;
-            saver.command = ["timeout", "10", "sh", "-c", 'mkdir -p "$(dirname "$2")"; printf "%s\\n" "$1" > "$2.tmp"; mv -f "$2.tmp" "$2"; mkdir -p "$(dirname "$4")"; printf "%s\\n" "$3" > "$4.tmp"; mv -f "$4.tmp" "$4"', "qs", JSON.stringify(settings.snapshot()), settings.settingsFile, Monitors.monitorsLua(), Monitors.monitorsLuaFile];
+            saver.command = ["timeout", "10", "sh", "-c", 'umask 077; d1=$(dirname "$2"); d2=$(dirname "$4"); mkdir -p "$d1"; chmod 700 "$d1"; printf "%s\\n" "$1" > "$2.tmp"; mv -f "$2.tmp" "$2"; chmod 600 "$2"; mkdir -p "$d2"; chmod 700 "$d2"; printf "%s\\n" "$3" > "$4.tmp"; mv -f "$4.tmp" "$4"; chmod 600 "$4"', "qs", JSON.stringify(settings.snapshot()), settings.settingsFile, Monitors.monitorsLua(), Monitors.monitorsLuaFile];
             saver.running = true;
         }
     }
@@ -415,7 +415,7 @@ Singleton {
                 if (corrupt) {
                     console.warn("quickshell: settings.json corrupt, keeping defaults");
                     settings.backupPending = true;
-                    backupProc.command = ["timeout", "5", "cp", "--", settings.settingsFile, settings.settingsFile + ".corrupt-" + Date.now()];
+                    backupProc.command = ["timeout", "5", "sh", "-c", 'umask 077; cp -- "$1" "$2"', "qs", settings.settingsFile, settings.settingsFile + ".corrupt-" + Date.now()];
                     backupProc.running = true;
                 } else {
                     settings.applyLoaded(parsed);

@@ -174,24 +174,35 @@ render_all() {
     mv -f "$REPO/nvim/theme.json.tmp" "$REPO/nvim/theme.json"
 
     mkdir -p "$QS_STATE"
-    jq --arg active "$scheme" --argjson schemes "$(schemes_json)" \
-        '. + {active: $active, schemes: $schemes}' \
-        "$palette" > "$QS_STATE/palette.json.tmp"
-    mv -f "$QS_STATE/palette.json.tmp" "$QS_STATE/palette.json"
+    chmod 700 "$QS_STATE"
+    (
+        umask 077
+        jq --arg active "$scheme" --argjson schemes "$(schemes_json)" \
+            '. + {active: $active, schemes: $schemes}' \
+            "$palette" > "$QS_STATE/palette.json.tmp"
+        chmod 600 "$QS_STATE/palette.json.tmp"
+        mv -f "$QS_STATE/palette.json.tmp" "$QS_STATE/palette.json"
+        chmod 600 "$QS_STATE/palette.json"
+    )
 }
 
 persist() {
-    local scheme=$1 dir tmp
+    local scheme=$1 dir
     dir="$(dirname "$SETTINGS")"
     mkdir -p "$dir"
-    tmp="$SETTINGS.tmp.$$"
-    if [ -f "$SETTINGS" ] && jq --arg s "$scheme" '.colorscheme = $s' "$SETTINGS" > "$tmp" 2>/dev/null; then
-        mv -f "$tmp" "$SETTINGS"
-    else
-        rm -f "$tmp"
-        jq -n --arg s "$scheme" '{colorscheme: $s}' > "$tmp"
-        mv -f "$tmp" "$SETTINGS"
-    fi
+    chmod 700 "$dir"
+    (
+        umask 077
+        tmp="$SETTINGS.tmp.$$"
+        if [ -f "$SETTINGS" ] && jq --arg s "$scheme" '.colorscheme = $s' "$SETTINGS" > "$tmp" 2>/dev/null; then
+            mv -f "$tmp" "$SETTINGS"
+        else
+            rm -f "$tmp"
+            jq -n --arg s "$scheme" '{colorscheme: $s}' > "$tmp"
+            mv -f "$tmp" "$SETTINGS"
+        fi
+        chmod 600 "$SETTINGS"
+    )
 }
 
 run_hooks() {

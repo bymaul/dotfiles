@@ -668,7 +668,7 @@ exit 1
                     time: h?.time instanceof Date ? h.time.getTime() : Date.now(),
                     syncId: typeof h?.syncId === "string" ? notifs.truncStr(h.syncId, 128) : (h?.syncId ?? null)
                 }));
-        saver.command = ["timeout", "10", "sh", "-c", 'mkdir -p "$(dirname "$2")"; printf "%s\\n" "$1" > "$2.tmp"; mv -f "$2.tmp" "$2"', "qs", JSON.stringify({version: 2, readSeq: notifs.readSeq, historySeq: notifs.historySeq, history: data}), notifs.historyFile];
+        saver.command = ["timeout", "10", "sh", "-c", 'umask 077; d=$(dirname "$2"); mkdir -p "$d"; chmod 700 "$d"; printf "%s\\n" "$1" > "$2.tmp"; mv -f "$2.tmp" "$2"; chmod 600 "$2"', "qs", JSON.stringify({version: 2, readSeq: notifs.readSeq, historySeq: notifs.historySeq, history: data}), notifs.historyFile];
         saver.running = true;
     }
     Timer {
