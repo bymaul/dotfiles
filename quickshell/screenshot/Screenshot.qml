@@ -252,6 +252,7 @@ Scope {
         winTimeout.stop();
         if (winProbe.running)
             winProbe.running = false;
+        root.winResolved = true;
         root.pendingMode = "";
         root.snapScreen = null;
         Services.Notifs.notify({app: "screenshot", summary: "Window capture failed", body: "Window info unavailable, aborted", timeout: 3000});
