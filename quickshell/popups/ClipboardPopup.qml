@@ -359,7 +359,7 @@ BasePopup {
     }
     Process {
         id: listProbe
-        command: ["sh", "-c", "cliphist list 2>/dev/null"]
+        command: ["timeout", "8", "sh", "-c", "cliphist list 2>/dev/null | head -n 200 | head -c 1048576"]
         onRunningChanged: {
             if (listProbe.running)
                 listTimeout.restart();
