@@ -74,25 +74,29 @@ Scope {
         if (typeof text !== "string" || text === "" || text.length > 65536)
             return;
         let deny = 3, unlockTime = 600;
-        let inTally = false, valid = 0, latest = 0;
-        for (const raw of text.split("\n").slice(-100)) {
-            const line = raw.trim();
-            if (line === "---TALLY---") {
-                inTally = true;
-                continue;
+        let valid = 0, latest = 0;
+        const lines = text.split("\n");
+        let tallyAt = -1;
+        for (let i = 0; i < lines.length; i++) {
+            if (lines[i].trim() === "---TALLY---") {
+                tallyAt = i;
+                break;
             }
-            if (!inTally) {
-                const m = line.match(/^(deny|unlock_time)\s*=\s*(\d+)/);
-                if (m) {
-                    const v = parseInt(m[2], 10);
-                    if (m[1] === "deny")
-                        deny = Math.max(1, Math.min(100, v));
-                    else
-                        unlockTime = Math.max(0, Math.min(86400, v));
-                }
+        }
+        if (tallyAt < 0)
+            return;
+        for (const raw of lines.slice(0, tallyAt)) {
+            const m = raw.trim().match(/^(deny|unlock_time)\s*=\s*(\d+)/);
+            if (!m)
                 continue;
-            }
-            const t = line.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})\s+\S+\s+\S+\s+(V?)\s*$/);
+            const v = parseInt(m[2], 10);
+            if (m[1] === "deny")
+                deny = Math.max(1, Math.min(100, v));
+            else
+                unlockTime = Math.max(0, Math.min(86400, v));
+        }
+        for (const raw of lines.slice(tallyAt + 1).slice(-100)) {
+            const t = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})\s+\S+\s+\S+\s+(V?)\s*$/);
             if (!t || t[7] !== "V")
                 continue;
             const ts = new Date(parseInt(t[1], 10), parseInt(t[2], 10) - 1, parseInt(t[3], 10), parseInt(t[4], 10), parseInt(t[5], 10), parseInt(t[6], 10)).getTime();
