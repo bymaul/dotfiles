@@ -21,6 +21,9 @@ Singleton {
     property int toastSeq: 0
     property var openQueue: []
     property var activeOpen: null
+    property int openSeq: 0
+    property int openActiveSeq: -1
+    property int openProcessSeq: -1
     readonly property string historyFile: Paths.dataPath("notif-history.json")
     readonly property string openScript: `
 app="$1"
@@ -375,14 +378,17 @@ exit 1
             return;
         notifs.activeOpen = notifs.openQueue[0];
         notifs.openQueue = notifs.openQueue.slice(1);
+        notifs.openActiveSeq = ++notifs.openSeq;
         openDelay.restart();
     }
-    function finishOpen(ok: bool): void {
-        if (!notifs.activeOpen)
+    function finishOpen(ok: bool, seq: int): void {
+        if (!notifs.activeOpen || seq !== notifs.openActiveSeq)
             return;
         openTimeout.stop();
         const req = notifs.activeOpen;
         notifs.activeOpen = null;
+        notifs.openActiveSeq = -1;
+        notifs.openProcessSeq = -1;
         if (!ok)
             console.warn("quickshell: notification open failed for", req.app, req.key);
         if (req && req.onDone) {
@@ -688,7 +694,7 @@ exit 1
     }
     Process {
         id: openProcess
-        onExited: exitCode => notifs.finishOpen(exitCode === 0)
+        onExited: exitCode => notifs.finishOpen(exitCode === 0, notifs.openProcessSeq)
     }
     Timer {
         id: openDelay
@@ -700,6 +706,7 @@ exit 1
                 return;
             }
             openProcess.command = ["timeout", "3", "sh", "-c", notifs.openScript, "qs", notifs.activeOpen.app, notifs.activeOpen.key, notifs.activeOpen.path];
+            notifs.openProcessSeq = notifs.openActiveSeq;
             openTimeout.restart();
             openProcess.running = true;
         }
@@ -709,9 +716,11 @@ exit 1
         interval: 4000
         repeat: false
         onTriggered: {
-            if (openProcess.running)
-                openProcess.running = false;
-            notifs.finishOpen(false);
+            if (!openProcess.running)
+                return;
+            const seq = notifs.openProcessSeq;
+            openProcess.running = false;
+            notifs.finishOpen(false, seq);
         }
     }
     function restoreEntry(e): var {
