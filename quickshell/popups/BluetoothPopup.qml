@@ -96,7 +96,9 @@ DeviceListBase {
             return;
         if (typeof device.address !== "string" || !/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(device.address))
             return;
+        pairErrorClear.stop();
         root.pairError = "";
+        root.pairTimedOut = false;
         root.pairingAddr = device.address;
         pairProc.command = ["sh", "-c", 'timeout 30 bluetoothctl pair "$1" && timeout 10 bluetoothctl trust "$1" && timeout 30 bluetoothctl connect "$1"', "sh", device.address];
         pairProc.running = true;
@@ -104,6 +106,7 @@ DeviceListBase {
     }
     property string pairingAddr: ""
     property string pairError: ""
+    property bool pairTimedOut: false
     Timer {
         id: pairErrorClear
         interval: 5000
@@ -118,6 +121,11 @@ DeviceListBase {
         }
         onExited: exitCode => {
             pairTimeout.stop();
+            if (root.pairTimedOut) {
+                root.pairTimedOut = false;
+                root.pairingAddr = "";
+                return;
+            }
             root.pairingAddr = "";
             if (exitCode !== 0) {
                 root.pairError = "Pairing failed - try again";
@@ -132,8 +140,9 @@ DeviceListBase {
         onTriggered: {
             if (!pairProc.running)
                 return;
+            root.pairTimedOut = true;
             pairProc.running = false;
-            root.pairingAddr = "";
+            pairProc.signal(9);
             root.pairError = "Pairing timed out - try again";
             pairErrorClear.restart();
         }
