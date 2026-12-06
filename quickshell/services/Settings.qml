@@ -395,7 +395,7 @@ Singleton {
     Process {
         id: loader
         property bool loadDone: false
-        command: ["cat", settings.settingsFile]
+        command: Paths.boundedReadCommand(settings.settingsFile, 1048576)
         stdout: StdioCollector {
             onStreamFinished: {
                 if (loader.loadDone)

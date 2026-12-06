@@ -27,6 +27,11 @@ Singleton {
             return home + "/.local/state/quickshell/" + name;
         return "";
     }
+    function boundedReadCommand(file: string, maxBytes: int): var {
+        if (typeof file !== "string" || file === "" || !(maxBytes > 0))
+            return ["timeout", "5", "sh", "-c", "exit 1"];
+        return ["timeout", "5", "sh", "-c", 'head -c "$2" "$1" 2>/dev/null', "qs", file, String(maxBytes + 1)];
+    }
     function hyprPath(rel: string): string {
         const home = Quickshell.env("HOME") ?? "";
         if (home === "")

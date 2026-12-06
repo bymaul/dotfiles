@@ -112,7 +112,7 @@ BasePopup {
     }
     Process {
         id: recentsReader
-        command: ["cat", root.recentsFile]
+        command: Services.Paths.boundedReadCommand(root.recentsFile, 65536)
         stdout: StdioCollector {
             onStreamFinished: {
                 if (root.recentsLoadDone)

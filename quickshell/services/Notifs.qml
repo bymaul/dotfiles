@@ -740,7 +740,7 @@ exit 1
     }
     Process {
         id: historyLoader
-        command: ["cat", notifs.historyFile]
+        command: Paths.boundedReadCommand(notifs.historyFile, 1048576)
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

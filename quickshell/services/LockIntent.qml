@@ -26,7 +26,7 @@ Singleton {
 
     Process {
         id: reader
-        command: ["cat", intent.file]
+        command: Paths.boundedReadCommand(intent.file, 1)
         stdout: StdioCollector {
             onStreamFinished: {
                 intent.locked = text.trim() === "1";

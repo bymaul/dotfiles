@@ -112,7 +112,7 @@ Singleton {
     Process {
         id: loader
         property bool loadDone: false
-        command: ["cat", modes.modesFile]
+        command: Paths.boundedReadCommand(modes.modesFile, 16384)
         stdout: StdioCollector {
             onStreamFinished: {
                 if (loader.loadDone)
