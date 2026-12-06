@@ -28,12 +28,10 @@ BasePopup {
         root.execPower(["systemctl", "reboot", "-i"]);
     }
     function suspend(): void {
-        Services.Power.lock();
-        root.execPower(["systemctl", "suspend", "-i"]);
+        root.bar.requestPowerAction("suspend");
     }
     function hibernate(): void {
-        Services.Power.lock();
-        root.execPower(["systemctl", "hibernate", "-i"]);
+        root.bar.requestPowerAction("hibernate");
     }
     function lock(): void {
         bar.lockScreen();

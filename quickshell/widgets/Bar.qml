@@ -82,32 +82,51 @@ PanelWindow {
         if (sessionLock)
             sessionLock.locked = true;
     }
-    property bool pendingSuspend: false
-    property int suspendWaitTicks: 0
-    function handlePowerKey(): void {
-        bar.lockScreen();
-        Services.Power.lock();
-        if (!Services.Power.hasLogind)
+    property string pendingPowerAction: ""
+    property int powerWaitTicks: 0
+    function requestPowerAction(action: string): void {
+        if (action !== "suspend" && action !== "hibernate")
             return;
-        bar.pendingSuspend = true;
-        bar.suspendWaitTicks = 0;
+        if (bar.pendingPowerAction !== "" || powerSleepProc.running)
+            return;
+        Services.Power.lock();
+        if (!Services.Power.hasLogind) {
+            Services.Notifs.notify({app: "power", summary: "Power action unavailable", body: "systemctl not found", timeout: Services.Theme.osdTimeout});
+            return;
+        }
+        bar.pendingPowerAction = action;
+        bar.powerWaitTicks = 0;
+    }
+    function handlePowerKey(): void {
+        bar.requestPowerAction("suspend");
     }
     Timer {
-        id: suspendWait
+        id: powerWait
         interval: 100
         repeat: true
-        running: bar.pendingSuspend
+        running: bar.pendingPowerAction !== ""
         onTriggered: {
             if (bar.lockContext?.lockShown === true && bar.lockSecure()) {
-                bar.pendingSuspend = false;
-                Quickshell.execDetached(["systemctl", "suspend", "-i"]);
+                const action = bar.pendingPowerAction;
+                bar.pendingPowerAction = "";
+                powerSleepProc.command = ["timeout", "15", "systemctl", action, "-i"];
+                powerSleepProc.running = true;
                 return;
             }
-            bar.suspendWaitTicks += 1;
-            if (bar.suspendWaitTicks >= 20) {
-                bar.pendingSuspend = false;
-                Services.Notifs.notify({app: "power", summary: "Suspend cancelled", body: "The lock screen did not engage.", urgency: NotificationUrgency.Critical, syncId: "power-suspend", timeout: 10000});
-            }
+            bar.powerWaitTicks += 1;
+            if (bar.powerWaitTicks < 20)
+                return;
+            const action = bar.pendingPowerAction;
+            bar.pendingPowerAction = "";
+            Services.Notifs.notify({app: "power", summary: (action === "hibernate" ? "Hibernate" : "Suspend") + " cancelled", body: "The lock screen did not engage.", urgency: NotificationUrgency.Critical, syncId: "power-sleep", timeout: 10000});
+        }
+    }
+    Process {
+        id: powerSleepProc
+        onExited: exitCode => {
+            if (exitCode === 0)
+                return;
+            Services.Notifs.notify({app: "power", summary: "Power action failed", body: "systemctl did not complete. The session stays locked.", urgency: NotificationUrgency.Critical, syncId: "power-sleep", timeout: 10000});
         }
     }
     function screenshot(mode: string): void {
