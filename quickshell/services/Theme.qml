@@ -16,7 +16,7 @@ Singleton {
         return fallback;
     }
     function loadPalette(text) {
-        if (typeof text !== "string" || text.trim() === "")
+        if (typeof text !== "string" || text === "" || text.length > 262144 || text.trim() === "")
             return;
         try {
             const parsed = JSON.parse(text);
