@@ -34,6 +34,7 @@ BasePopup {
     property int pendingIndex: 0
     property var deleteQueue: []
     property bool deleteTimedOut: false
+    property bool wipeTimedOut: false
     property string activeAddress: ""
     property string activeClass: ""
     property bool wipeConfirm: false
@@ -217,13 +218,15 @@ BasePopup {
     function confirmWipe(): void {
         const wipe = root.wipeChoice === 1;
         root.wipeConfirm = false;
-        if (!wipe)
+        if (!wipe || wipeProc.running)
             return;
         bar.closePopups();
         if (root.thumbDir === "" || !root.thumbDir.endsWith("/qs-cliphist-thumbs"))
             return;
-        Quickshell.execDetached(["sh", "-c", 'cliphist wipe; rm -f "$1"/*.png', "qs", root.thumbDir]);
-        root.thumbs = {};
+        root.wipeTimedOut = false;
+        wipeProc.command = ["timeout", "10", "sh", "-c", 'cliphist wipe; rc=$?; if [ "$rc" -eq 0 ]; then rm -f "$1"/*.png; fi; exit "$rc"', "qs", root.thumbDir];
+        wipeProc.running = true;
+        wipeTimeout.restart();
     }
     function copySelection(entry: var): void {
         if (!entry)
@@ -253,6 +256,33 @@ BasePopup {
                 root.copyTimedOut = true;
                 copyProbe.running = false;
             }
+        }
+    }
+    Process {
+        id: wipeProc
+        onExited: exitCode => {
+            wipeTimeout.stop();
+            if (root.wipeTimedOut) {
+                root.wipeTimedOut = false;
+                return;
+            }
+            if (exitCode === 0) {
+                root.thumbs = {};
+                return;
+            }
+            Services.Notifs.notify({app: "clipboard", summary: "Wipe failed", body: exitCode === 124 ? "cliphist wipe timed out" : "cliphist wipe failed", timeout: 5000});
+        }
+    }
+    Timer {
+        id: wipeTimeout
+        interval: 12000
+        repeat: false
+        onTriggered: {
+            if (!wipeProc.running)
+                return;
+            root.wipeTimedOut = true;
+            wipeProc.running = false;
+            Services.Notifs.notify({app: "clipboard", summary: "Wipe timed out", body: "cliphist wipe hung", timeout: 5000});
         }
     }
     Process {
