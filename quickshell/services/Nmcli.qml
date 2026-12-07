@@ -627,7 +627,7 @@ Singleton {
     }
     Process {
         id: connProc
-        command: ["timeout", "-k", "2", "10", "nmcli", "connectivity"]
+        command: ["timeout", "-k", "2", "10", "nmcli", "networking", "connectivity"]
         stdout: StdioCollector {
             id: connOut
         }
