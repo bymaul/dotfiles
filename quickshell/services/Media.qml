@@ -10,8 +10,10 @@ Singleton {
     property var source: Pipewire.defaultAudioSource
     property var sinks: []
     property var sources: []
+    property var streams: []
+    readonly property var playbackStreams: (media.streams ?? []).filter(n => media.isPlaybackStream(n))
     PwObjectTracker {
-        objects: [media.sink, media.source].concat(media.sinks, media.sources).filter(n => n != null)
+        objects: [media.sink, media.source].concat(media.sinks, media.sources, media.streams).filter(n => n != null)
     }
     function deviceLabel(node): string {
         if (!node)
@@ -21,24 +23,70 @@ Singleton {
     function cleanLabel(value): string {
         return String(value ?? "").replace(/\s+/g, " ").trim();
     }
+    function isPlaybackStream(node): bool {
+        return !!node && ((node.properties ?? {})["media.class"] === "Stream/Output/Audio");
+    }
+    function streamLabel(node): string {
+        if (!node)
+            return "Unknown application";
+        const props = node.properties ?? {};
+        return media.cleanLabel(props["application.name"] || node.description || node.name || "Unknown application");
+    }
+    function streamSubtitle(node): string {
+        if (!node)
+            return "";
+        const app = media.cleanLabel((node.properties ?? {})["application.name"] ?? "");
+        if (app === "")
+            return "";
+        const duplicates = (media.playbackStreams ?? []).filter(n => n && n !== node && media.cleanLabel((n.properties ?? {})["application.name"] ?? "") === app);
+        if (duplicates.length === 0)
+            return "";
+        return media.cleanLabel((node.properties ?? {})["media.name"] ?? "");
+    }
+    function streamIcon(node): string {
+        if (!node)
+            return "";
+        return String((node.properties ?? {})["application.icon-name"] ?? "");
+    }
+    function setStreamVolume(node, value): void {
+        const audio = node?.audio;
+        if (audio)
+            audio.volume = Theme.clamp(value, 0, Theme.volumeMax);
+    }
+    function adjustStreamVolume(node, delta): void {
+        const audio = node?.audio;
+        if (audio)
+            audio.volume = Theme.clamp((audio.volume ?? 0) + delta, 0, Theme.volumeMax);
+    }
+    function toggleStreamMute(node): void {
+        const audio = node?.audio;
+        if (audio)
+            audio.muted = !audio.muted;
+    }
     function refreshDevices(): void {
         const list = Pipewire.nodes?.values ?? [];
         const previousSinks = media.sinks ?? [];
         const nextSinks = [];
         const nextSources = [];
+        const nextStreams = [];
         for (const node of list) {
-            if (!node || node.isStream || node.audio == null)
+            if (!node || node.audio == null)
                 continue;
-            if (node.isSink)
+            if (node.isStream) {
+                nextStreams.push(node);
+            } else if (node.isSink) {
                 nextSinks.push(node);
-            else
+            } else {
                 nextSources.push(node);
+            }
         }
         const byLabel = (a, b) => media.deviceLabel(a).localeCompare(media.deviceLabel(b));
         nextSinks.sort(byLabel);
         nextSources.sort(byLabel);
+        nextStreams.sort((a, b) => String(a.description || a.name || "").localeCompare(String(b.description || b.name || "")));
         media.sinks = nextSinks;
         media.sources = nextSources;
+        media.streams = nextStreams;
         for (const node of nextSinks) {
             if (!previousSinks.some(n => n.id === node.id) && media.isBluetoothSink(node))
                 media.promoteBluetoothSink(node);
