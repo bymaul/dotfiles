@@ -203,6 +203,7 @@ DeviceListBase {
     }
     PopupCard {
         DeviceHeader {
+            popup: root
             statusText: root.headerStatus()
             statusColor: Services.Nmcli.connected ? Services.Theme.fg : Services.Theme.dim
             enableLabel: Services.Nmcli.wifiEnabled ? "󰖪  Disable" : "󰖩  Enable"

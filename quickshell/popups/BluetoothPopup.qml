@@ -249,6 +249,7 @@ DeviceListBase {
     }
     PopupCard {
         DeviceHeader {
+            popup: root
             statusText: root.headerStatus()
             statusColor: Services.Theme.dim
             enableLabel: Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.enabled ? "󰂲  Disable" : "󰂯  Enable"

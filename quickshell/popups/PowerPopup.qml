@@ -5,7 +5,7 @@ import "../services" as Services
 BasePopup {
     id: root
     implicitWidth: Services.Theme.popupWidth
-    implicitHeight: 16 + powerGrid.height
+    implicitHeight: 16 + dismissRow.height + Services.Theme.popupSpacing + powerGrid.height
     Shortcut { sequence: "s"; enabled: root.visible; onActivated: root.powerOff() }
     Shortcut { sequence: "r"; enabled: root.visible; onActivated: root.reboot() }
     Shortcut { sequence: "u"; enabled: root.visible; onActivated: root.suspend() }
@@ -44,6 +44,18 @@ BasePopup {
             Services.Power.refreshInhibitors();
     }
     PopupCard {
+        Item {
+            id: dismissRow
+            width: parent.width
+            height: 24
+            PopupDismissButton {
+                anchors {
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                popup: root
+            }
+        }
         Grid {
             id: powerGrid
             width: parent.width

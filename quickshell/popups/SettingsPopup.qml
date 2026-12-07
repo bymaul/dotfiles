@@ -6,7 +6,7 @@ import "settings"
 BasePopup {
     id: root
     implicitWidth: Services.Theme.settingsWidth
-    implicitHeight: Math.min(16 + tabRow.height + Services.Theme.popupSpacing + root.contentHeight(), (Screen.height ?? 800) - 60)
+    implicitHeight: Math.min(16 + dismissRow.height + Services.Theme.popupSpacing + tabRow.height + Services.Theme.popupSpacing + root.contentHeight(), (Screen.height ?? 800) - 60)
     property int tab: 0
     function cancelOrClose(): void {
         if (root.wallFocus) {
@@ -740,6 +740,18 @@ BasePopup {
         return root.mainSelH + Services.Theme.popupSpacing + preview + root.monFullH + Services.Theme.popupSpacing + root.monFootH;
     }
     PopupCard {
+        Item {
+            id: dismissRow
+            width: parent.width
+            height: 24
+            PopupDismissButton {
+                anchors {
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                popup: root
+            }
+        }
         Row {
             id: tabRow
             width: parent.width

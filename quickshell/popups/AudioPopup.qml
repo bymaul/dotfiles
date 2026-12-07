@@ -182,12 +182,23 @@ BasePopup {
 
     PopupCard {
         id: card
-        Text {
+        Item {
             width: parent.width
-            text: "  Output"
-            color: Services.Theme.dim
-            font.family: Services.Theme.font
-            font.pixelSize: Services.Theme.px10
+            height: 24
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "  Output"
+                color: Services.Theme.dim
+                font.family: Services.Theme.font
+                font.pixelSize: Services.Theme.px10
+            }
+            PopupDismissButton {
+                anchors {
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                popup: root
+            }
         }
         SliderRow {
             popup: null
