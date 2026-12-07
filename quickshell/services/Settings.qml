@@ -236,14 +236,14 @@ Singleton {
         L.push("general {");
         L.push("    lock_cmd = qs ipc call bar lock");
         L.push("    before_sleep_cmd = qs-lock");
-        L.push("    after_sleep_cmd = sleep 1; brightnessctl -r >/dev/null 2>&1; brightnessctl -rd '*:kbd_backlight' >/dev/null 2>&1; hyprctl hyprsunset gamma 100; hyprctl eval 'hl.dispatch(hl.dsp.dpms(\"on\"))'");
+        L.push("    after_sleep_cmd = sleep 1; qs-wake");
         L.push("}");
         L.push("");
         if (settings.dimTimeout > 0) {
             L.push("listener {");
             L.push("    timeout = " + settings.dimTimeout);
             L.push("    on-timeout = b=$(brightnessctl g 2>/dev/null) && [ \"${b:-0}\" -gt 2500 ] 2>/dev/null && brightnessctl -s set 3% >/dev/null 2>&1; hyprctl hyprsunset gamma 50");
-            L.push("    on-resume = brightnessctl -r >/dev/null 2>&1; hyprctl hyprsunset gamma 100");
+            L.push("    on-resume = qs-wake");
             L.push("}");
             L.push("");
             L.push("listener {");
@@ -263,8 +263,8 @@ Singleton {
         if (settings.screenOffTimeout > 0) {
             L.push("listener {");
             L.push("    timeout = " + settings.screenOffTimeout);
-            L.push("    on-timeout = qs ipc call bar lock; hyprctl eval 'hl.dispatch(hl.dsp.dpms(\"off\"))'");
-            L.push("    on-resume = hyprctl eval 'hl.dispatch(hl.dsp.dpms(\"on\"))'");
+            L.push("    on-timeout = qs ipc call bar lock; hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'");
+            L.push("    on-resume = qs-wake");
             L.push("}");
             L.push("");
         }

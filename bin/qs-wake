@@ -1,0 +1,18 @@
+#!/bin/sh
+set -u
+
+# Restore the display after an idle blank or a system resume.
+# Hyprland 0.57 parses dispatchers through its Lua API, so the old
+# `hyprctl dispatch dpms on` form is rejected.
+wake() {
+    hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })' >/dev/null 2>&1 || true
+}
+
+wake
+brightnessctl -r >/dev/null 2>&1 || true
+brightnessctl -rd '*:kbd_backlight' >/dev/null 2>&1 || true
+hyprctl hyprsunset gamma 100 >/dev/null 2>&1 || true
+
+# The panel can take a moment to come back after S3. Re-assert once it is up.
+sleep 1
+wake
