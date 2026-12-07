@@ -740,17 +740,10 @@ BasePopup {
         return root.mainSelH + Services.Theme.popupSpacing + preview + root.monFullH + Services.Theme.popupSpacing + root.monFootH;
     }
     PopupCard {
-        Item {
+        PopupHeader {
             id: dismissRow
-            width: parent.width
-            height: 24
-            PopupDismissButton {
-                anchors {
-                    right: parent.right
-                    verticalCenter: parent.verticalCenter
-                }
-                popup: root
-            }
+            title: "Settings"
+            popup: root
         }
         Row {
             id: tabRow

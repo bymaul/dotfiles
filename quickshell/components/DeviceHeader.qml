@@ -2,6 +2,7 @@ import QtQuick
 import "../services" as Services
 Column {
     id: root
+    property string title: ""
     property string statusText: ""
     property color statusColor: Services.Theme.dim
     property string enableLabel: ""
@@ -11,32 +12,13 @@ Column {
     signal scanClicked()
     width: parent.width
     spacing: Services.Theme.popupSpacing
-    Rectangle {
-        width: parent.width
+    PopupHeader {
         height: Services.Theme.rowHeight
-        color: Services.Theme.transparent
-        Text {
-            anchors {
-                left: parent.left
-                verticalCenter: parent.verticalCenter
-                leftMargin: 10
-            }
-            width: parent.width - 20 - (root.popup ? 32 : 0)
-            text: root.statusText
-            color: root.statusColor
-            font.family: Services.Theme.font
-            font.pixelSize: Services.Theme.px12
-            elide: Text.ElideRight
-        }
-        PopupDismissButton {
-            anchors {
-                right: parent.right
-                rightMargin: 8
-                verticalCenter: parent.verticalCenter
-            }
-            visible: root.popup != null
-            popup: root.popup
-        }
+        title: root.title
+        status: root.statusText
+        statusColor: root.statusColor
+        buttonMargin: 8
+        popup: root.popup
     }
     Row {
         width: parent.width

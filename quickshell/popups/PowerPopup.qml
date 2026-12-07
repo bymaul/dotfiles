@@ -44,17 +44,10 @@ BasePopup {
             Services.Power.refreshInhibitors();
     }
     PopupCard {
-        Item {
+        PopupHeader {
             id: dismissRow
-            width: parent.width
-            height: 24
-            PopupDismissButton {
-                anchors {
-                    right: parent.right
-                    verticalCenter: parent.verticalCenter
-                }
-                popup: root
-            }
+            title: "Power"
+            popup: root
         }
         Grid {
             id: powerGrid

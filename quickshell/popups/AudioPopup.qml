@@ -182,23 +182,16 @@ BasePopup {
 
     PopupCard {
         id: card
-        Item {
+        PopupHeader {
+            title: "Audio"
+            popup: root
+        }
+        Text {
             width: parent.width
-            height: 24
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "  Output"
-                color: Services.Theme.dim
-                font.family: Services.Theme.font
-                font.pixelSize: Services.Theme.px10
-            }
-            PopupDismissButton {
-                anchors {
-                    right: parent.right
-                    verticalCenter: parent.verticalCenter
-                }
-                popup: root
-            }
+            text: "  Output"
+            color: Services.Theme.dim
+            font.family: Services.Theme.font
+            font.pixelSize: Services.Theme.px10
         }
         SliderRow {
             popup: null

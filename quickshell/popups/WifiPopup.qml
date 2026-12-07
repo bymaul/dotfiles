@@ -179,16 +179,16 @@ DeviceListBase {
         if (Services.Nmcli.error !== "")
             return Services.Nmcli.error;
         if (Services.Nmcli.iface === "" && Services.Nmcli.networks.length === 0)
-            return "No Wi-Fi device found";
+            return "No device found";
         if (!Services.Nmcli.wifiEnabled)
-            return "󰤯 Wi-Fi off";
+            return "Off";
         if (Services.Nmcli.refreshing && !Services.Nmcli.connected)
-            return "󰑓  Refreshing…";
+            return "Refreshing…";
         if (Services.Nmcli.connected)
-            return "󰤨 " + (Services.Nmcli.connected.ssid || "Connected");
+            return "Connected to " + (Services.Nmcli.connected.ssid || "a network");
         if (Services.Nmcli.networks.length === 0)
-            return Services.Nmcli.scanning ? "󰑓  Scanning…" : "󰤭 No networks found";
-        return "󰤭 Not connected";
+            return Services.Nmcli.scanning ? "Scanning…" : "No networks found";
+        return "Not connected";
     }
     function rowSubText(net: var): string {
         if (!net)
@@ -204,8 +204,9 @@ DeviceListBase {
     PopupCard {
         DeviceHeader {
             popup: root
+            title: "Wi-Fi"
             statusText: root.headerStatus()
-            statusColor: Services.Nmcli.connected ? Services.Theme.fg : Services.Theme.dim
+            statusColor: Services.Theme.dim
             enableLabel: Services.Nmcli.wifiEnabled ? "󰖪  Disable" : "󰖩  Enable"
             scanLabel: Services.Nmcli.scanning ? "󰑓  Scanning..." : "󰑐  Scan"
             onEnableClicked: root.toggleEnabled()
