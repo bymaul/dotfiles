@@ -216,6 +216,9 @@ run_hooks() {
     if pgrep -x foot >/dev/null 2>&1; then
         pkill -USR1 -x foot 2>/dev/null || true
     fi
+    if command -v herdr >/dev/null 2>&1; then
+        pkill -WINCH -f '(^|/)herdr$' 2>/dev/null || true
+    fi
 }
 
 apply_scheme() {

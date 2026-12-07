@@ -9,7 +9,6 @@ quickshell
 foot
 nemo
 nvim
-tmux
 zsh
 lazygit
 yazi

@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# herdr-sessionizer - jump to an open herdr workspace or a zoxide directory.
+set -euo pipefail
+
+herdr_bin="${HERDR_BIN_PATH:-herdr}"
+command -v jq >/dev/null 2>&1 || exit 1
+
+in_herdr=0
+[[ -n ${HERDR_ENV:-} ]] && in_herdr=1
+
+active_workspace="${HERDR_WORKSPACE_ID:-${HERDR_ACTIVE_WORKSPACE_ID:-}}"
+socket_path="${HERDR_SOCKET_PATH:-$HOME/.config/herdr/herdr.sock}"
+
+workspaces_json=""
+if ((in_herdr)) || [[ -S $socket_path ]]; then
+    workspaces_json="$("$herdr_bin" workspace list 2>/dev/null || true)"
+fi
+
+ws_ids=()
+ws_labels=()
+if [[ -n $workspaces_json ]]; then
+    while IFS=$'\t' read -r id label; do
+        [[ -n $id ]] || continue
+        ws_ids+=("$id")
+        ws_labels+=("$label")
+    done < <(jq -r '.result.workspaces[] | [.workspace_id, .label] | @tsv' <<<"$workspaces_json" 2>/dev/null || true)
+fi
+
+selected=$(
+    {
+        for i in "${!ws_ids[@]}"; do
+            [[ "${ws_ids[i]}" == "$active_workspace" ]] && continue
+            printf '[workspace] %s\tworkspace\t%s\n' "${ws_labels[i]}" "${ws_ids[i]}"
+        done
+
+        if command -v zoxide >/dev/null; then
+            while read -r dir; do
+                [[ -n $dir ]] || continue
+                name="${dir##*/}"
+                name="${name//[ .:]/_}"
+                if printf '%s\n' "${ws_labels[@]}" | grep -Fxq "$name"; then
+                    continue
+                fi
+                printf '%s\tdir\t%s\n' "$dir" "$dir"
+            done <<<"$(zoxide query -l 2>/dev/null || true)"
+        fi
+    } | fzf --no-sort --reverse --prompt='Session> ' --delimiter='\t' --nth=1 --with-nth=1
+) || exit 0
+
+[[ -n $selected ]] || exit 0
+
+IFS=$'\t' read -r _label kind value <<<"$selected"
+
+case "$kind" in
+    workspace)
+        if ((in_herdr)); then
+            "$herdr_bin" workspace focus "$value" >/dev/null || exit 1
+        else
+            "$herdr_bin" workspace focus "$value" >/dev/null 2>&1 || true
+            exec "$herdr_bin"
+        fi
+        ;;
+    dir)
+        dir="$value"
+        [[ -d $dir ]] || exit 1
+        name="${dir##*/}"
+        name="${name//[ .:]/_}"
+        if ((in_herdr)); then
+            "$herdr_bin" workspace create --cwd "$dir" --label "$name" --focus >/dev/null || exit 1
+        else
+            "$herdr_bin" workspace create --cwd "$dir" --label "$name" --focus >/dev/null 2>&1 || true
+            cd "$dir" || exit 1
+            exec "$herdr_bin"
+        fi
+        ;;
+esac

@@ -20,7 +20,7 @@ MANIFEST=(
     "core   dir   foot        foot              .config/foot"
     "core   tree  zsh         zsh               ."
     "core   tree  starship    starship          .config"
-    "core   dir   tmux        tmux              .config/tmux"
+    "core   tree  herdr       herdr             .config/herdr"
     "core   file  git         .gitconfig        .gitconfig"
     "core   tree  bin         bin               .local/bin"
     "extras dir   bat         bat               .config/bat"
@@ -271,10 +271,6 @@ if selected core git && [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ] && [ -f "$REPO/.gitc
     case "${reply:-}" in [Yy]*) "${EDITOR:-vi}" "$REPO/.gitconfig" || warn "editor exited non-zero" ;; esac
 fi
 
-if [ "$NO_PLUGINS" -eq 0 ]; then
-
-fi
-
 if [ -x "$REPO/bin/theme" ]; then
     if [ "$NO_PLUGINS" -eq 0 ]; then
         "$REPO/bin/theme" apply >/dev/null 2>&1 && log "applied theme" || warn "theme apply failed"
@@ -284,7 +280,7 @@ if [ -x "$REPO/bin/theme" ]; then
 fi
 
 missing=0
-for bin in hyprctl quickshell foot nvim tmux zsh starship lazygit \
+for bin in hyprctl quickshell foot nvim herdr zsh starship lazygit \
            yazi eza bat fd btop wl-copy wl-paste cliphist jq \
            brightnessctl hyprsunset notify-send pipewire fastfetch upower loginctl; do
     command -v "$bin" >/dev/null 2>&1 || { printf '  \033[1;31m%s\033[0m missing\n' "$bin"; missing=1; }
