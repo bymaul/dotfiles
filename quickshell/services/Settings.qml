@@ -75,6 +75,7 @@ Singleton {
             powerProfileOnBattery: settings.powerProfileOnBattery,
             colorscheme: Theme.paletteReady ? Theme.activeScheme : settings.colorscheme,
             mainMonitor: Monitors.mainMonitor,
+            displayMode: Monitors.displayMode,
             monitorConfigs: Monitors.monitorConfigs
         };
     }

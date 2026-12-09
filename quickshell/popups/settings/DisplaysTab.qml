@@ -9,7 +9,7 @@ Column {
     visible: popup.tab === 2
     width: parent.width
     spacing: Services.Theme.popupSpacing
-    readonly property var previewMons: Services.Monitors.enabledMonitors().slice().sort((a, b) => (a.x ?? 0) - (b.x ?? 0))
+    readonly property var previewMons: Services.Monitors.layoutMonitors().slice().sort((a, b) => (a.x ?? 0) - (b.x ?? 0))
     property var previewOrder: []
     property string previewAxis: ""
     readonly property real previewSpacing: 8
@@ -159,19 +159,38 @@ Column {
         }
         onOptionClicked: value => {
             popup.selectedIndex = 0;
+            popup.beginMonitorChange();
             Services.Monitors.setMainMonitor(value);
             popup.closeDrop();
         }
     }
+    DropdownRow {
+        title: "Mode"
+        visible: popup.modeShown
+        z: popup.openModeDrop ? 100 : 0
+        selected: popup.tab === 2 && popup.selectedIndex === popup.modeIdx
+        options: popup.modeOptions()
+        current: Services.Monitors.displayModeLabel
+        dropOpen: popup.openModeDrop
+        cursor: popup.dropCursor
+        onHeaderClicked: {
+            popup.selectedIndex = popup.modeIdx;
+            popup.toggleModeDrop();
+        }
+        onOptionClicked: value => {
+            popup.selectedIndex = popup.modeIdx;
+            popup.commitDisplayModeLabel(value);
+        }
+    }
     Item {
         id: previewArea
-        visible: popup.enabledCount > 1
+        visible: popup.previewShown
         width: parent.width
-        height: popup.enabledCount > 1 ? root.previewAreaH : 0
+        height: popup.previewShown ? root.previewAreaH : 0
         Rectangle {
             id: previewBg
             anchors.fill: parent
-            readonly property bool selected: popup.tab === 2 && popup.selectedIndex === 1
+            readonly property bool selected: popup.tab === 2 && popup.selectedIndex === popup.previewIdx
             readonly property bool hovered: previewMouse.containsMouse
             color: selected ? Services.Theme.activeBg : hovered ? Services.Theme.hoverBg : Services.Theme.transparent
             border.width: 1
@@ -252,9 +271,9 @@ Column {
         }
     }
     Text {
-        visible: popup.enabledCount > 1
+        visible: popup.previewShown
         width: parent.width
-        height: popup.enabledCount > 1 ? popup.previewHintH : 0
+        height: popup.previewShown ? popup.previewHintH : 0
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
         text: popup.previewGrab ? "Arrows move · Enter applies · Esc cancels" : "Enter to move with keyboard"

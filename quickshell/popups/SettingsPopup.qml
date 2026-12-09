@@ -64,6 +64,7 @@ BasePopup {
     readonly property int openDropdown: root.openMenu && root.openMenu.kind === "sys" ? root.openMenu.index : -1
     readonly property string openMonRes: root.openMenu && root.openMenu.kind === "res" ? root.openMenu.name : ""
     readonly property bool openMainDrop: root.openMenu !== null && root.openMenu.kind === "main"
+    readonly property bool openModeDrop: root.openMenu !== null && root.openMenu.kind === "mode"
     readonly property bool paletteDropOpen: root.openMenu !== null && root.openMenu.kind === "palette"
     property int dropCursor: 0
     property bool previewGrab: false
@@ -138,7 +139,22 @@ BasePopup {
     onEnabledCountChanged: {
         if (root.enabledCount < 2 && root.openMainDrop)
             root.closeDrop();
+        if (root.enabledCount < 2 && root.openModeDrop)
+            root.closeDrop();
+        if (root.enabledCount < 2 && root.previewGrab)
+            root.cancelPreviewGrab(false);
         root.clampSelection();
+    }
+    Connections {
+        target: Services.Monitors
+        function onDisplayModeChanged(): void {
+            if (root.tab !== 2)
+                return;
+            root.closeDrop();
+            root.cancelPreviewGrab(false);
+            root.selectedIndex = root.modeIdx;
+            root.clampSelection();
+        }
     }
 
     onVisibleChanged: {
@@ -230,6 +246,10 @@ BasePopup {
             root.moveCursor(root.paletteOptions(), dir);
             return;
         }
+        if (root.tab === 2 && root.openModeDrop) {
+            root.moveCursor(root.modeOptions(), dir);
+            return;
+        }
         if (root.tab === 2 && root.openMainDrop) {
             root.moveCursor(root.mainOptions(), dir);
             return;
@@ -268,7 +288,11 @@ BasePopup {
         }
         if (root.tab === 1)
             return [0, 4, root.sysIdx(7)];
-        const bounds = [0, 1];
+        const bounds = [0];
+        if (root.modeShown)
+            bounds.push(root.modeIdx);
+        if (root.previewShown)
+            bounds.push(root.previewIdx);
         for (let i = 0; i < root.monCount; i++)
             bounds.push(root.monFirst + i * root.monRows);
         bounds.push(root.monLastIndex());
@@ -396,7 +420,18 @@ BasePopup {
             root.cycleMainMonitor(dir);
             return;
         }
-        if (root.tab === 2 && root.selectedIndex === 1) {
+        if (root.tab === 2 && root.modeShown && root.selectedIndex === root.modeIdx) {
+            if (root.openModeDrop) {
+                if (dir < 0)
+                    root.closeDrop();
+                else
+                    root.commitModeCursor();
+                return;
+            }
+            root.cycleDisplayMode(dir);
+            return;
+        }
+        if (root.tab === 2 && root.previewShown && root.selectedIndex === root.previewIdx) {
             if (root.previewGrab) {
                 if (displaysTab.shiftGrabbed(dir, "row"))
                     root.beginMonitorChange();
@@ -470,7 +505,14 @@ BasePopup {
                 root.toggleMainDrop();
             return;
         }
-        if (root.tab === 2 && root.selectedIndex === 1) {
+        if (root.tab === 2 && root.modeShown && root.selectedIndex === root.modeIdx) {
+            if (root.openModeDrop)
+                root.commitModeCursor();
+            else
+                root.toggleModeDrop();
+            return;
+        }
+        if (root.tab === 2 && root.previewShown && root.selectedIndex === root.previewIdx) {
             if (root.previewGrab)
                 root.cancelPreviewGrab(false);
             else
@@ -652,6 +694,7 @@ BasePopup {
         const opts = root.mainOptions();
         if (opts.length === 0)
             return;
+        root.beginMonitorChange();
         Services.Monitors.setMainMonitor(SettingsUtil.cycleOpt(opts, Services.Monitors.mainMonitor, dir));
     }
     function commitMainCursor(): void {
@@ -660,8 +703,49 @@ BasePopup {
             root.closeDrop();
             return;
         }
+        root.beginMonitorChange();
         Services.Monitors.setMainMonitor(opts[Services.Theme.clamp(root.dropCursor, 0, opts.length - 1)]);
         root.closeDrop();
+    }
+    function modeOptions(): var {
+        return ["Extend", "Duplicate"];
+    }
+    function toggleModeDrop(): void {
+        if (root.openModeDrop) {
+            root.closeDrop();
+            return;
+        }
+        const opts = root.modeOptions();
+        let at = opts.indexOf(Services.Monitors.displayModeLabel);
+        if (at < 0)
+            at = 0;
+        root.dropCursor = at;
+        root.openMenu = {kind: "mode"};
+    }
+    function commitDisplayModeLabel(label: string): void {
+        const next = label === "Duplicate" ? "duplicate" : "extend";
+        if (next === Services.Monitors.displayMode) {
+            root.closeDrop();
+            return;
+        }
+        root.beginMonitorChange();
+        Services.Monitors.setDisplayMode(next);
+        root.selectedIndex = root.modeIdx;
+        root.closeDrop();
+    }
+    function cycleDisplayMode(dir: int): void {
+        const next = Services.Monitors.displayMode === "extend" ? "duplicate" : "extend";
+        root.beginMonitorChange();
+        Services.Monitors.setDisplayMode(next);
+        root.selectedIndex = root.modeIdx;
+    }
+    function commitModeCursor(): void {
+        const opts = root.modeOptions();
+        if (!root.openModeDrop || opts.length === 0) {
+            root.closeDrop();
+            return;
+        }
+        root.commitDisplayModeLabel(opts[Services.Theme.clamp(root.dropCursor, 0, opts.length - 1)]);
     }
     function commitMonMode(name: string, mode: string): void {
         root.beginMonitorChange();
@@ -700,7 +784,11 @@ BasePopup {
     property int inputRows: 3
     property int sectionH: 18
     property int enabledCount: Services.Monitors.enabledMonitors().length
-    property int monFirst: 2
+    property bool modeShown: root.enabledCount > 1 || Services.Monitors.displayMode === "duplicate"
+    property bool previewShown: root.enabledCount > 1 && Services.Monitors.displayMode === "extend"
+    property int modeIdx: 1
+    property int previewIdx: root.modeShown ? 2 : 1
+    property int monFirst: 1 + (root.modeShown ? 1 : 0) + (root.previewShown ? 1 : 0)
     property int monRows: 3
     property int monCardPad: 8
     property int monHeaderH: 22
@@ -735,9 +823,10 @@ BasePopup {
             return h;
         }
         if (root.monCount === 0)
-            return root.mainSelH + Services.Theme.popupSpacing + 30 + Services.Theme.popupSpacing + root.monFootH;
-        const preview = root.enabledCount > 1 ? root.previewH + Services.Theme.popupSpacing + root.previewHintH + Services.Theme.popupSpacing : 0;
-        return root.mainSelH + Services.Theme.popupSpacing + preview + root.monFullH + Services.Theme.popupSpacing + root.monFootH;
+            return root.mainSelH + Services.Theme.popupSpacing + (root.modeShown ? root.mainSelH + Services.Theme.popupSpacing : 0) + 30 + Services.Theme.popupSpacing + root.monFootH;
+        const mode = root.modeShown ? root.mainSelH + Services.Theme.popupSpacing : 0;
+        const preview = root.previewShown ? root.previewH + Services.Theme.popupSpacing + root.previewHintH + Services.Theme.popupSpacing : 0;
+        return root.mainSelH + Services.Theme.popupSpacing + mode + preview + root.monFullH + Services.Theme.popupSpacing + root.monFootH;
     }
     PopupCard {
         PopupHeader {
