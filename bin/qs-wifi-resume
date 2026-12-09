@@ -1,0 +1,25 @@
+#!/bin/sh
+set -u
+
+# RTL8822CE fails to power its MAC back on after S3 on this machine
+# ("Unable to change power state from D3hot to D0" followed by
+# "mac power on failed"). Unload the driver before sleep so the PCI core
+# does not run the driver's broken suspend path, then probe the card fresh
+# after resume.
+case "${1:-}" in
+    pre)
+        for m in rtw88_8822ce rtw88_8822c rtw88_pci rtw88_core; do
+            modprobe -r "$m" 2>/dev/null || true
+        done
+        ;;
+    post)
+        sleep 2
+        modprobe rtw88_8822ce 2>/dev/null || true
+        # NetworkManager picks the new device up and reconnects on its own.
+        # Give it a few seconds, then nudge only if it is still disconnected.
+        sleep 5
+        if ! nmcli -t -f DEVICE,STATE device status 2>/dev/null | grep -q '^wlp3s0:connected'; then
+            nmcli device connect wlp3s0 >/dev/null 2>&1 || true
+        fi
+        ;;
+esac
