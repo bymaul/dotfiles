@@ -186,9 +186,10 @@ Singleton {
     property int lowToastTimeout: 3000
     property int criticalToastTimeout: 30000
     property int toastMax: 5
-    property int historyMax: 20
+    property int centerMax: 20
+    property int centerPerApp: 3
     property int toastBodyMaxLines: 3
-    property int historyBodyMaxLines: 4
+    property int centerBodyMaxLines: 4
 
     property real volumeMax: 1.5
     property real volumeStep: 0.02

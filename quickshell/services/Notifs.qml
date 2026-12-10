@@ -8,16 +8,14 @@ Singleton {
     property var toasts: []
     property var pending: []
     property bool suppressToasts: false
-    property var history: []
-    property int historySeq: 0
-    property int readSeq: 0
-    property bool historyVisible: false
-    property bool historyLoaded: false
-    function isUnread(h): bool {
-        return (h?.seq ?? 0) > notifs.readSeq;
+    property var center: []
+    property bool centerVisible: false
+    readonly property var groups: {
+        notifs.center;
+        return notifs.buildGroups();
     }
-    readonly property int unread: notifs.history.filter(h => notifs.isUnread(h)).length
-    readonly property int criticalUnread: notifs.history.filter(h => notifs.isUnread(h) && h?.critical === true).length
+    readonly property int count: notifs.center.length
+    readonly property int criticalCount: notifs.center.filter(e => notifs.isCritical(e?.n)).length
     property int toastSeq: 0
     property var openQueue: []
     property var activeOpen: null
@@ -25,7 +23,6 @@ Singleton {
     property int openActiveSeq: -1
     property int openProcessSeq: -1
     property bool openTimedOut: false
-    readonly property string historyFile: Paths.dataPath("notif-history.json")
     readonly property string openScript: `
 app="$1"
 entry="$2"
@@ -49,9 +46,6 @@ exit 1
     function syncIdOf(n): var {
         return n?.hints ? n.hints["x-canonical-private-synchronous"] : undefined;
     }
-    function valueOf(n): var {
-        return n?.hints ? n.hints["value"] : undefined;
-    }
     function isOwnFeedback(app: string): bool {
         if (app === "dnd" || app === "caffeine" || app === "bluelight" || app === "screenshot")
             return true;
@@ -68,9 +62,12 @@ exit 1
             return true;
         if (notifs.isOwnFeedback(n?.appName ?? ""))
             return true;
-        return n?.urgency === NotificationUrgency.Critical;
+        return notifs.isCritical(n);
     }
     function showInFullscreen(n): bool {
+        return notifs.isCritical(n);
+    }
+    function isCritical(n): bool {
         return n?.urgency === NotificationUrgency.Critical;
     }
     function toastKey(t): var {
@@ -95,80 +92,185 @@ exit 1
             return;
         }
         notifs.unlistToast(n);
-        notifs.purgeTransientLive(n);
-    }
-    function purgeTransientLive(n): void {
-        if (!n)
-            return;
-        const before = notifs.history.length;
-        notifs.history = notifs.history.filter(h => !(h && h.transient === true && h.live === n));
-        if (notifs.history.length !== before)
-            notifs.schedulePersist();
     }
     function dismissToast(n): void {
         if (!n)
             return;
         notifs.hideToast(n);
-        notifs.releaseHistoryLive(n);
-        notifs.safeDismiss(n);
+        if (n.transient === true)
+            notifs.safeDismiss(n);
     }
     function expireToast(n): void {
         if (!n || n.resident === true)
             return;
-        notifs.dismissToast(n);
-    }
-    function consumeToast(n): void {
-        if (!n)
-            return;
         notifs.hideToast(n);
-        notifs.safeDismiss(n);
-        notifs.forgetLive(n);
+        if (n.transient === true)
+            notifs.safeDismiss(n);
     }
-    function completeToast(n): void {
-        if (n && n.resident === true)
-            notifs.dismissToast(n);
-        else
-            notifs.consumeToast(n);
-    }
-    function finishToastAfterAction(n, ok): void {
+    function finishActivation(n, ok, entry): void {
         const sender = {
             appName: n?.appName ?? "",
             desktopEntry: n?.desktopEntry ?? ""
         };
-        if (ok) {
-            const skipFocus = n?.qsInternal === true || notifs.filepathOf(n) !== "";
-            notifs.completeToast(n);
-            if (!skipFocus)
-                notifs.openEntry(sender, () => {});
+        const path = notifs.filepathOf(n);
+        const internal = n?.qsInternal === true;
+        notifs.hideToast(n);
+        if (entry)
+            notifs.closeEntry(entry);
+        else
+            notifs.closeEntryFor(n);
+        if (!ok) {
+            notifs.openEntry({
+                appName: sender.appName,
+                desktopEntry: sender.desktopEntry,
+                filepath: path
+            }, () => {});
+        } else if (!internal && path === "") {
+            notifs.openEntry(sender, () => {});
+        }
+    }
+    function finishToastAfterAction(n, ok): void {
+        if (!n)
+            return;
+        notifs.finishActivation(n, ok);
+    }
+    function groupKeyOf(n): string {
+        const de = notifs.desktopEntryOf(n);
+        if (de !== "")
+            return "de:" + de.toLowerCase();
+        const app = notifs.truncStr(n?.appName ?? "", 128).trim().toLowerCase();
+        return app !== "" ? "app:" + app : "other";
+    }
+    function groupLabel(n): string {
+        const app = notifs.truncStr(n?.appName ?? "", 128).trim();
+        if (app !== "")
+            return app;
+        const de = notifs.desktopEntryOf(n);
+        return de !== "" ? de : "Notifications";
+    }
+    function iconOf(n): string {
+        const cands = [n?.image, n?.appIcon];
+        const hit = cands.find(s => typeof s === "string" && s !== "");
+        return notifs.truncStr(hit ?? "", 512);
+    }
+    function appIconOf(n): string {
+        return notifs.truncStr(n?.appIcon ?? "", 512);
+    }
+    function buildGroups(): var {
+        const out = [];
+        const byKey = ({});
+        for (const e of notifs.center) {
+            let g = byKey[e.key];
+            if (g === undefined) {
+                g = {
+                    key: e.key,
+                    label: e.app,
+                    icon: notifs.appIconOf(e.n),
+                    items: []
+                };
+                byKey[e.key] = g;
+                out.push(g);
+            }
+            g.items.push(e);
+        }
+        return out;
+    }
+    function entryFor(n): var {
+        if (!n)
+            return null;
+        return notifs.center.find(e => e.n === n) ?? null;
+    }
+    function addToCenter(n): void {
+        if (!n || n.qsInternal === true || n.transient === true)
+            return;
+        if (notifs.center.some(e => e.n === n || (typeof n.id === "number" && e.id === n.id)))
+            return;
+        const key = notifs.groupKeyOf(n);
+        const entry = {
+            n: n,
+            id: typeof n.id === "number" ? n.id : -1,
+            key: key,
+            app: notifs.groupLabel(n),
+            addedAt: typeof n.addedAt === "number" ? n.addedAt : Date.now()
+        };
+        let next = [entry, ...notifs.center];
+        const dropped = [];
+        let kept = 0;
+        next = next.filter(e => {
+            if (e.key !== key)
+                return true;
+            kept += 1;
+            if (kept <= Theme.centerPerApp)
+                return true;
+            dropped.push(e);
+            return false;
+        });
+        if (next.length > Theme.centerMax) {
+            for (const e of next.slice(Theme.centerMax))
+                dropped.push(e);
+            next = next.slice(0, Theme.centerMax);
+        }
+        notifs.center = next;
+        for (const e of dropped)
+            notifs.disposeEntry(e);
+    }
+    function removeByNotification(n): void {
+        if (!n)
+            return;
+        const next = notifs.center.filter(e => e.n !== n);
+        if (next.length !== notifs.center.length)
+            notifs.center = next;
+    }
+    function disposeEntry(e): void {
+        const n = e?.n;
+        if (!n)
+            return;
+        notifs.hideToast(n);
+        if (n._qsOnClosed) {
+            notifs.detachClosed(n);
+            try {
+                n.dismiss();
+            } catch (_) {}
+        }
+    }
+    function closeEntry(e): void {
+        if (!e)
+            return;
+        if (notifs.center.indexOf(e) >= 0)
+            notifs.center = notifs.center.filter(x => x !== e);
+        notifs.disposeEntry(e);
+    }
+    function closeEntryFor(n): void {
+        const e = notifs.entryFor(n);
+        if (e)
+            notifs.closeEntry(e);
+    }
+    function closeGroup(key): void {
+        for (const e of [...notifs.center]) {
+            if (e.key === key)
+                notifs.closeEntry(e);
+        }
+    }
+    function clearAll(): void {
+        for (const e of [...notifs.center])
+            notifs.closeEntry(e);
+    }
+    function openCenterEntry(entry, onDone): void {
+        const n = entry?.n ?? null;
+        if (!n) {
+            if (onDone)
+                onDone(false);
             return;
         }
-        notifs.hideToast(n);
-        notifs.openEntry({
-            appName: sender.appName,
-            desktopEntry: sender.desktopEntry,
-            filepath: notifs.filepathOf(n)
-        }, launched => {
-            if (launched) {
-                notifs.completeToast(n);
-                return;
-            }
-            if (n && n.resident !== true)
-                notifs.safeDismiss(n);
-        });
-    }
-    function dismissHistoryAfterAction(item, live): void {
-        if (live && live.resident === true)
-            return;
-        notifs.dismissHistoryEntry(item);
-    }
-    function dismissHistoryEntry(item): void {
-        if (!item)
-            return;
-        let i = notifs.history.indexOf(item);
-        if (i < 0 && typeof item.seq === "number")
-            i = notifs.history.findIndex(h => h && h.seq === item.seq);
-        if (i >= 0)
-            notifs.dismissHistoryAt(i);
+        let ok = false;
+        try {
+            ok = notifs.activateDefault(n);
+        } catch (_) {
+            ok = false;
+        }
+        notifs.finishActivation(n, ok, entry);
+        if (onDone)
+            onDone(true);
     }
     function shelveToasts(): void {
         if (notifs.toasts.length === 0)
@@ -182,12 +284,6 @@ exit 1
             notifs.shelveToasts();
         else
             notifs.flushPending();
-    }
-    function markRead(): void {
-        if (notifs.readSeq !== notifs.historySeq) {
-            notifs.readSeq = notifs.historySeq;
-            notifs.schedulePersist();
-        }
     }
     function effectiveTimeout(t): int {
         if (!t)
@@ -211,7 +307,8 @@ exit 1
         const now = Date.now();
         const fresh = notifs.pending.slice(0, room).filter(t => {
                 if (notifs.isExpired(t, now)) {
-                    notifs.purgeTransientLive(t);
+                    if (t.transient === true)
+                        notifs.safeDismiss(t);
                     return false;
                 }
                 return true;
@@ -278,48 +375,20 @@ exit 1
         } catch (_) {}
         n._qsOnClosed = null;
     }
-    function releaseHistoryLive(n): void {
-        if (!n)
-            return;
-        let changed = false;
-        for (const h of notifs.history) {
-            if (h && h.live === n) {
-                h.live = null;
-                changed = true;
-            }
-        }
-        if (changed) {
-            notifs.history = notifs.history.slice();
-            notifs.schedulePersist();
-        }
-    }
     function trackClosed(n): void {
-        if (!n || n._qsOnClosed)
+        if (!n || n.qsInternal === true)
             return;
+        notifs.detachClosed(n);
         try {
             n._qsOnClosed = function () {
                 notifs.hideToast(n);
-                notifs.releaseHistoryLive(n);
+                notifs.removeByNotification(n);
                 notifs.detachClosed(n);
             };
             n.closed.connect(n._qsOnClosed);
         } catch (_) {
             n._qsOnClosed = null;
         }
-    }
-    function dropLive(item): void {
-        if (!item || !item.live)
-            return;
-        const n = item.live;
-        item.live = null;
-        notifs.hideToast(n);
-        notifs.safeDismiss(n);
-    }
-    function forgetLive(n): void {
-        notifs.detachClosed(n);
-        notifs.history = notifs.history.filter(h => h.live !== n);
-        notifs.unlistToast(n);
-        notifs.schedulePersist();
     }
     function filepathOf(notification): string {
         const hints = notification?.hints;
@@ -400,47 +469,6 @@ exit 1
         }
         notifs.pumpOpen();
     }
-    function focusSenderAfterAction(item, live, onDone): void {
-        const finish = () => {
-            notifs.dismissHistoryAfterAction(item, live);
-            if (onDone)
-                onDone(true);
-        };
-        if (!live || live.qsInternal === true || notifs.filepathOf(live) !== "") {
-            finish();
-            return;
-        }
-        notifs.openEntry({
-            appName: live.appName ?? "",
-            desktopEntry: live.desktopEntry ?? ""
-        }, finish);
-    }
-    function openHistoryEntry(item, onDone): void {
-        if (!item) {
-            if (onDone)
-                onDone(false);
-            return;
-        }
-        const live = item.live;
-        let ok = false;
-        if (live) {
-            try {
-                ok = notifs.activateDefault(live);
-            } catch (_) {
-                ok = false;
-            }
-        }
-        if (ok) {
-            notifs.focusSenderAfterAction(item, live, onDone);
-            return;
-        }
-        notifs.openEntry(item, launched => {
-                if (launched)
-                    notifs.dismissHistoryAfterAction(item, live);
-                if (onDone)
-                    onDone(launched);
-            });
-    }
     function activateAction(notification, action): bool {
         if (!notification || !action)
             return false;
@@ -479,20 +507,6 @@ exit 1
             return false;
         return notifs.activateAction(live, act);
     }
-    function clearHistory(): void {
-        for (const h of notifs.history)
-            notifs.dropLive(h);
-        notifs.history = [];
-        notifs.readSeq = notifs.historySeq;
-        notifs.schedulePersist();
-    }
-    function dismissHistoryAt(i: int): void {
-        if (i < 0 || i >= notifs.history.length)
-            return;
-        notifs.dropLive(notifs.history[i]);
-        notifs.history = notifs.history.filter((_, idx) => idx !== i);
-        notifs.schedulePersist();
-    }
     function truncStr(v, max: int): string {
         const s = typeof v === "string" ? v : String(v ?? "");
         return s.length > max ? s.slice(0, max) : s;
@@ -521,57 +535,43 @@ exit 1
             });
         return s;
     }
-    function snapshot(n): var {
-        const cands = [n.image, n.appIcon];
-        const hit = cands.find(s => typeof s === "string" && s !== "");
-        const syncId = notifs.syncIdOf(n);
-        return {
-            seq: ++notifs.historySeq,
-            app: notifs.truncStr(n.appName ?? "", 128),
-            summary: notifs.truncStr(n.summary ?? "", 256),
-            body: notifs.truncStr(n.body ?? "", 1024),
-            icon: notifs.truncStr(hit ?? "", 512),
-            desktopEntry: notifs.desktopEntryOf(n),
-            filepath: notifs.filepathOf(n),
-            critical: n.urgency === NotificationUrgency.Critical,
-            time: new Date(),
-            syncId: typeof syncId === "string" ? notifs.truncStr(syncId, 128) : syncId,
-            transient: n.transient === true,
-            live: n
-        };
-    }
     NotificationServer {
         id: server
         actionsSupported: true
         imageSupported: true
         bodyMarkupSupported: true
-        persistenceSupported: true
-        keepOnReload: false
+        persistenceSupported: false
+        keepOnReload: true
         onNotification: notification => notifs.handleNotification(notification)
     }
     function handleNotification(notification): void {
+        if (!notification)
+            return;
+        const internal = notification.qsInternal === true;
+        const reemit = !internal && notification._qsCentered === true;
+        if (!internal)
+            notification._qsCentered = true;
+        if (!reemit)
+            notifs.stampToast(notification);
         const syncId = notifs.syncIdOf(notification);
         if (syncId !== undefined) {
             for (const old of [...notifs.toasts, ...notifs.pending]) {
                 if (notifs.syncIdOf(old) === syncId) {
                     notifs.hideToast(old);
-                    notifs.safeDismiss(old);
-                    notifs.forgetLive(old);
+                    if (old.transient === true)
+                        notifs.safeDismiss(old);
                 }
             }
+            for (const e of [...notifs.center]) {
+                if (notifs.syncIdOf(e.n) === syncId)
+                    notifs.closeEntry(e);
+            }
         }
-        if ((syncId === undefined || (notification.actions ?? []).length > 0) && notifs.valueOf(notification) === undefined) {
-            let next = [notifs.snapshot(notification), ...notifs.history];
-            if (syncId !== undefined)
-                next = [next[0], ...next.slice(1).filter(h => h.syncId !== syncId)];
-            for (const h of next.slice(Theme.historyMax))
-                notifs.dropLive(h);
-            notifs.history = next.slice(0, Theme.historyMax);
-            notifs.schedulePersist();
-        }
+        notifs.addToCenter(notification);
         notification.tracked = true;
         notifs.trackClosed(notification);
-        notifs.stampToast(notification);
+        if (reemit)
+            return;
         if (Modes.dndActive && !notifs.bypassesDnd(notification))
             return;
         if (notifs.suppressToasts) {
@@ -643,48 +643,6 @@ exit 1
             }
         });
     }
-    property int persistFailures: 0
-    property bool persistErrorNotified: false
-    function persistDelayMs(): int {
-        if (notifs.persistFailures <= 0)
-            return 1000;
-        const delays = [1000, 5000, 30000, 300000];
-        return delays[Math.min(notifs.persistFailures - 1, delays.length - 1)];
-    }
-    function schedulePersist(): void {
-        persistTimer.interval = notifs.persistDelayMs();
-        persistTimer.restart();
-    }
-    function persistHistory(): void {
-        if (notifs.historyFile === "" || !notifs.historyLoaded)
-            return;
-        if (saver.running) {
-            persistTimer.interval = notifs.persistDelayMs();
-            persistTimer.restart();
-            return;
-        }
-        const kept = notifs.history.filter(h => h?.transient !== true).slice(0, Theme.historyMax);
-        const data = kept.map(h => ({
-                    seq: typeof h?.seq === "number" && isFinite(h.seq) ? Math.floor(h.seq) : 0,
-                    app: notifs.truncStr(h?.app ?? "", 128),
-                    summary: notifs.truncStr(h?.summary ?? "", 256),
-                    body: notifs.truncStr(h?.body ?? "", 1024),
-                    icon: notifs.truncStr(h?.icon ?? "", 512),
-                    desktopEntry: notifs.truncStr(h?.desktopEntry ?? "", 256),
-                    filepath: notifs.truncStr(h?.filepath ?? "", 4096),
-                    critical: !!h?.critical,
-                    time: h?.time instanceof Date ? h.time.getTime() : Date.now(),
-                    syncId: typeof h?.syncId === "string" ? notifs.truncStr(h.syncId, 128) : (h?.syncId ?? null)
-                }));
-        saver.command = ["timeout", "10", "sh", "-c", 'umask 077; d=$(dirname "$2"); mkdir -p "$d"; chmod 700 "$d"; printf "%s\\n" "$1" > "$2.tmp"; mv -f "$2.tmp" "$2"; chmod 600 "$2"', "qs", JSON.stringify({version: 2, readSeq: notifs.readSeq, historySeq: notifs.historySeq, history: data}), notifs.historyFile];
-        saver.running = true;
-    }
-    Timer {
-        id: persistTimer
-        interval: 1000
-        repeat: false
-        onTriggered: notifs.persistHistory()
-    }
     Timer {
         id: expirySweep
         interval: 10000
@@ -696,28 +654,12 @@ exit 1
         id: timeRefresh
         interval: 60000
         repeat: true
-        running: notifs.toasts.length + notifs.pending.length > 0 || notifs.historyVisible
+        running: notifs.toasts.length + notifs.pending.length > 0 || notifs.centerVisible
         onTriggered: notifs.timeTick += 1
     }
-    onHistoryVisibleChanged: {
-        if (notifs.historyVisible)
+    onCenterVisibleChanged: {
+        if (notifs.centerVisible)
             notifs.timeTick += 1;
-    }
-    Process {
-        id: saver
-        onExited: exitCode => {
-            if (exitCode === 0) {
-                notifs.persistFailures = 0;
-                notifs.persistErrorNotified = false;
-                return;
-            }
-            notifs.persistFailures += 1;
-            if (notifs.persistFailures >= 5 && !notifs.persistErrorNotified) {
-                notifs.persistErrorNotified = true;
-                notifs.notify({app: "settings", summary: "Notification history not saved", body: "Check disk space or permissions.", syncId: "notif-save", timeout: 10000});
-            }
-            notifs.schedulePersist();
-        }
     }
     Process {
         id: openProcess
@@ -754,100 +696,6 @@ exit 1
                 return;
             notifs.openTimedOut = true;
             openProcess.running = false;
-        }
-    }
-    function restoreEntry(e): var {
-        return {
-            app: notifs.truncStr(e?.app ?? "", 128),
-            summary: notifs.truncStr(e?.summary ?? "", 256),
-            body: notifs.truncStr(e?.body ?? "", 1024),
-            icon: notifs.truncStr(e?.icon ?? "", 512),
-            desktopEntry: notifs.truncStr(e?.desktopEntry ?? "", 256),
-            filepath: notifs.safeFilepath(notifs.truncStr(e?.filepath ?? "", 4096)),
-            critical: !!e?.critical,
-            time: new Date(typeof e?.time === "number" && isFinite(e.time) ? e.time : Date.now()),
-            syncId: typeof e?.syncId === "string" ? notifs.truncStr(e.syncId, 128) : undefined,
-            transient: false,
-            live: null
-        };
-    }
-    Process {
-        id: historyLoader
-        command: Paths.boundedReadCommand(notifs.historyFile, 1048576)
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    if (text.length > 1048576)
-                        return;
-                    const parsed = JSON.parse(text);
-                    let arr = null, savedReadSeq = -1, savedHistorySeq = -1, savedReadCount = -1, isV2 = false;
-                    if (Array.isArray(parsed)) {
-                        arr = parsed;
-                    } else if (parsed && typeof parsed === "object" && Array.isArray(parsed.history)) {
-                        arr = parsed.history;
-                        if (typeof parsed.readSeq === "number" && isFinite(parsed.readSeq))
-                            savedReadSeq = Math.max(0, Math.floor(parsed.readSeq));
-                        if (typeof parsed.historySeq === "number" && isFinite(parsed.historySeq))
-                            savedHistorySeq = Math.max(0, Math.floor(parsed.historySeq));
-                        if (typeof parsed.readCount === "number" && isFinite(parsed.readCount))
-                            savedReadCount = Math.max(0, Math.min(Math.floor(parsed.readCount), Theme.historyMax));
-                        isV2 = parsed.version === 2 && savedReadSeq >= 0;
-                    } else {
-                        return;
-                    }
-                    if (isV2) {
-                        const restored = arr.slice(0, Theme.historyMax).map(e => {
-                                const h = notifs.restoreEntry(e);
-                                h.seq = typeof e?.seq === "number" && isFinite(e.seq) ? Math.max(0, Math.floor(e.seq)) : 0;
-                                return h;
-                            });
-                        notifs.history = [...notifs.history, ...restored].slice(0, Theme.historyMax);
-                        let maxSeq = savedHistorySeq;
-                        for (const h of notifs.history)
-                            maxSeq = Math.max(maxSeq, h?.seq ?? 0);
-                        maxSeq = Math.max(maxSeq, notifs.historySeq);
-                        notifs.historySeq = maxSeq;
-                        notifs.readSeq = Math.max(0, Math.min(savedReadSeq, maxSeq));
-                        return;
-                    }
-                    const liveCount = notifs.history.length;
-                    const plain = arr.slice(0, Theme.historyMax).map(e => notifs.restoreEntry(e));
-                    const merged = [...notifs.history, ...plain].slice(0, Theme.historyMax);
-                    let seq = 0;
-                    for (let i = merged.length - 1; i >= 0; i--)
-                        merged[i].seq = ++seq;
-                    notifs.history = merged;
-                    notifs.historySeq = seq;
-                    if (savedReadCount >= 0) {
-                        const restoredUnread = Math.max(0, plain.length - savedReadCount);
-                        const totalUnread = Math.min(merged.length, liveCount + restoredUnread);
-                        if (totalUnread <= 0)
-                            notifs.readSeq = seq;
-                        else if (totalUnread >= merged.length)
-                            notifs.readSeq = 0;
-                        else
-                            notifs.readSeq = merged[totalUnread]?.seq ?? 0;
-                    } else {
-                        notifs.readSeq = seq;
-                    }
-                } catch (_) {
-                } finally {
-                    notifs.historyLoaded = true;
-                    notifs.schedulePersist();
-                }
-            }
-        }
-        Component.onCompleted: {
-            if (notifs.historyFile !== "")
-                historyLoader.running = true;
-            else
-                notifs.historyLoaded = true;
-        }
-        onExited: {
-            if (!notifs.historyLoaded) {
-                notifs.historyLoaded = true;
-                notifs.schedulePersist();
-            }
         }
     }
 

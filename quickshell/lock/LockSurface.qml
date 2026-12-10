@@ -290,12 +290,12 @@ Item {
                 bottomMargin: 12
                 horizontalCenter: parent.horizontalCenter
             }
-            visible: Services.Notifs.unread > 0
+            visible: Services.Notifs.count > 0
             horizontalAlignment: Text.AlignHCenter
             textFormat: Text.RichText
             text: {
-                const crit = Services.Notifs.criticalUnread;
-                const norm = Services.Notifs.unread - crit;
+                const crit = Services.Notifs.criticalCount;
+                const norm = Services.Notifs.count - crit;
                 const bell = "";
                 const gap = "&nbsp;&nbsp;";
                 const label = bell + gap + norm + " Notification" + (norm === 1 ? "" : "s");

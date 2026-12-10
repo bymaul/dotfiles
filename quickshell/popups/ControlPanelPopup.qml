@@ -10,14 +10,14 @@ BasePopup {
     id: root
     required property var clock
     implicitWidth: Services.Theme.popupWidth
-    readonly property bool hasHistory: Services.Notifs.history.length > 0
+    readonly property bool hasNotifications: Services.Notifs.groups.length > 0
     readonly property int calendarFixedHeight: calendarCard.fixedHeight
     readonly property int maxStackedHeight: Math.max(0, root.anchorScreenHeight - Services.Theme.popupTopGap - Services.Theme.popupMargin - (root.anchorFullscreen ? 0 : Services.Theme.barHeight))
     readonly property int panelMaxHeight: Math.max(0, root.maxStackedHeight - Services.Theme.popupSpacing - root.calendarFixedHeight)
-    readonly property int chromeHeight: fixedRows.implicitHeight + (root.hasHistory ? 2 * Services.Theme.popupSpacing + Services.Theme.rowHeight : 0)
+    readonly property int chromeHeight: fixedRows.implicitHeight + (root.hasNotifications ? 2 * Services.Theme.popupSpacing + Services.Theme.rowHeight : 0)
     readonly property int baseHeight: 2 * Services.Theme.popupPadding + root.chromeHeight
     readonly property int listCap: Math.max(64, root.panelMaxHeight - root.baseHeight)
-    readonly property int listHeight: root.hasHistory ? Math.min(root.listCap, historyList.contentHeight) : 0
+    readonly property int listHeight: root.hasNotifications ? Math.min(root.listCap, notifList.contentHeight) : 0
     implicitHeight: root.baseHeight + root.listHeight + Services.Theme.popupSpacing + root.calendarFixedHeight
     PanelNavKeys {
         host: root
@@ -43,10 +43,9 @@ BasePopup {
             calendarCard.resetToToday();
         }
         Services.Notifs.setSuppressed(visible);
-        Services.Notifs.historyVisible = visible;
-        Services.Notifs.markRead();
+        Services.Notifs.centerVisible = visible;
         if (visible)
-            historyPolish.restart();
+            notifPolish.restart();
     }
     readonly property var mprisPlayer: Services.Media.activePlayer
     readonly property int playerCount: Services.Media.usableCount
@@ -55,7 +54,8 @@ BasePopup {
     property double lastEscapeAt: 0
     property double lastCalendarExitAt: 0
     property string anchorKind: ""
-    property int anchorSeq: -1
+    property int anchorId: -1
+    property string anchorGroup: ""
     property int anchorTile: 0
     property int anchorTray: 0
     property int anchorMpris: -1
@@ -63,6 +63,41 @@ BasePopup {
     property int mprisCol: 1
     property var micSource: Services.Media.source
     readonly property var audioSink: Services.Media.sink
+    property var expandedKeys: []
+    function isGroupExpanded(key): bool {
+        return root.expandedKeys.indexOf(key) >= 0;
+    }
+    function toggleGroup(key): void {
+        root.expandedKeys = root.isGroupExpanded(key) ? root.expandedKeys.filter(k => k !== key) : [...root.expandedKeys, key];
+    }
+    readonly property var notifRows: {
+        const rows = [];
+        for (const g of Services.Notifs.groups) {
+            rows.push({
+                kind: "nheader",
+                key: g.key,
+                group: g
+            });
+            const expanded = root.isGroupExpanded(g.key);
+            const items = expanded ? g.items : g.items.slice(0, 1);
+            for (const e of items) {
+                rows.push({
+                    kind: "nitem",
+                    key: g.key,
+                    entry: e
+                });
+            }
+            if (g.items.length > 1) {
+                rows.push({
+                    kind: "nexpand",
+                    key: g.key,
+                    group: g,
+                    expanded: expanded
+                });
+            }
+        }
+        return rows;
+    }
     readonly property var sections: {
         const s = [];
         if (Services.Media.brightnessAvailable)
@@ -74,9 +109,9 @@ BasePopup {
         s.push({ kind: "tile", count: 9 });
         if (trayRow.visible)
             s.push({ kind: "tray", count: 1 });
-        if (root.hasHistory) {
+        if (root.hasNotifications) {
             s.push({ kind: "clear", count: 1 });
-            s.push({ kind: "history", count: Services.Notifs.history.length });
+            s.push({ kind: "notif", count: root.notifRows.length });
         }
         s.push({ kind: "calendar", count: 1 });
         let start = 0;
@@ -112,11 +147,21 @@ BasePopup {
     function clearIdx(): int {
         return root.sectionStart("clear");
     }
-    function firstHistIdx(): int {
-        return root.sectionStart("history");
+    function firstNotifIdx(): int {
+        return root.sectionStart("notif");
     }
     function firstCalIdx(): int {
         return root.sectionStart("calendar");
+    }
+    function selectedNotifRow(): var {
+        const i = root.selectedIndex - root.firstNotifIdx();
+        if (i < 0 || i >= root.notifRows.length)
+            return null;
+        return root.notifRows[i];
+    }
+    function selectedEntry(): var {
+        const row = root.selectedNotifRow();
+        return row && row.kind === "nitem" ? row.entry : null;
     }
     function calCard(): var {
         return calendarCard;
@@ -163,16 +208,16 @@ BasePopup {
         root.clampAction();
     }
     function selectedActions(): var {
-        if (root.selectedKind() !== "history")
+        if (root.selectedKind() !== "notif")
             return [];
-        const item = Services.Notifs.history[root.selectedHistItem()] ?? null;
-        return Services.Notifs.secondaryActionsOf(item?.live?.actions ?? []);
+        const item = root.selectedEntry();
+        return Services.Notifs.secondaryActionsOf(item?.n?.actions ?? []);
     }
     function actionCount(): int {
         return root.selectedActions().length;
     }
     function clampAction(): void {
-        if (root.selectedKind() !== "history" || root.actionCount() === 0)
+        if (root.selectedKind() !== "notif" || root.actionCount() === 0)
             actionIndex = -1;
         else
             actionIndex = Services.Theme.clamp(actionIndex, -1, root.actionCount() - 1);
@@ -182,12 +227,6 @@ BasePopup {
             return;
         selectedIndex = i;
         actionIndex = -1;
-        root.clampSelection();
-        root.revealSelection();
-    }
-    function selectAction(histItem: int, actIdx: int): void {
-        selectedIndex = root.firstHistIdx() + histItem;
-        actionIndex = actIdx;
         root.clampSelection();
         root.revealSelection();
     }
@@ -203,7 +242,22 @@ BasePopup {
     function captureAnchor(): void {
         const kind = root.selectedKind();
         root.anchorKind = kind;
-        root.anchorSeq = kind === "history" ? (Services.Notifs.history[root.selectedHistItem()]?.seq ?? -1) : -1;
+        if (kind === "notif") {
+            const row = root.selectedNotifRow();
+            if (row && row.kind === "nitem") {
+                root.anchorId = row.entry?.id ?? -1;
+                root.anchorGroup = row.key;
+            } else if (row) {
+                root.anchorId = -1;
+                root.anchorGroup = row.key;
+            } else {
+                root.anchorId = -1;
+                root.anchorGroup = "";
+            }
+        } else {
+            root.anchorId = -1;
+            root.anchorGroup = "";
+        }
         root.anchorTile = kind === "tile" ? Math.max(0, Math.min(8, root.selectedTile())) : 0;
         root.anchorTray = kind === "tray" ? Math.max(0, trayRow.selection) : 0;
         root.anchorMpris = kind === "mpris" ? root.mprisCol : -1;
@@ -212,17 +266,21 @@ BasePopup {
         if (!root.visible)
             return;
         const kind = root.anchorKind;
-        if (kind !== "history")
+        if (kind !== "notif")
             actionIndex = -1;
-        if (kind === "history") {
-            const seq = root.anchorSeq;
-            const idx = seq >= 0 ? Services.Notifs.history.findIndex(h => h.seq === seq) : -1;
+        if (kind === "notif") {
+            const rows = root.notifRows;
+            let idx = -1;
+            if (root.anchorId >= 0)
+                idx = rows.findIndex(r => r.kind === "nitem" && r.entry && r.entry.id === root.anchorId);
+            if (idx < 0 && root.anchorGroup !== "")
+                idx = rows.findIndex(r => r.kind === "nheader" && r.key === root.anchorGroup);
             actionIndex = -1;
             if (idx >= 0) {
-                selectedIndex = root.firstHistIdx() + idx;
+                selectedIndex = root.firstNotifIdx() + idx;
                 root.revealAt(idx);
-            } else if (root.hasHistory) {
-                selectedIndex = root.firstHistIdx();
+            } else if (root.hasNotifications) {
+                selectedIndex = root.firstNotifIdx();
             } else {
                 root.focusLastTile();
             }
@@ -233,7 +291,7 @@ BasePopup {
                 selectedIndex = start;
             root.clampSelection();
         } else if (kind === "clear") {
-            if (root.hasHistory) {
+            if (root.hasNotifications) {
                 const start = root.clearIdx();
                 if (start >= 0)
                     selectedIndex = start;
@@ -263,7 +321,7 @@ BasePopup {
     }
     Connections {
         target: Services.Notifs
-        function onHistoryChanged() {
+        function onCenterChanged() {
             if (root.visible)
                 Qt.callLater(root.syncSectionSelection);
         }
@@ -272,20 +330,22 @@ BasePopup {
         const kind = root.selectedKind();
         if (kind === "calendar")
             return;
-        if (kind === "history")
-            root.revealAt(root.selectedHistItem());
+        if (kind === "notif")
+            root.revealAt(root.selectedIndex - root.firstNotifIdx());
         else if (kind === "clear")
             root.revealAt(0);
     }
     function revealAt(i: int): void {
-        const item = historyList.itemAtIndex(i);
+        if (i < 0)
+            return;
+        const item = notifList.itemAtIndex(i);
         if (item === null) {
-            historyList.positionViewAtIndex(i, ListView.Contain);
+            notifList.positionViewAtIndex(i, ListView.Contain);
             return;
         }
-        const top = historyList.contentY;
-        if (item.y < top || item.y + item.height > top + historyList.height)
-            historyList.positionViewAtIndex(i, ListView.Contain);
+        const top = notifList.contentY;
+        if (item.y < top || item.y + item.height > top + notifList.height)
+            notifList.positionViewAtIndex(i, ListView.Contain);
     }
     function stepSelection(dir: int): void {
         actionIndex = -1;
@@ -376,9 +436,6 @@ BasePopup {
     function selectedTile(): int {
         return selectedIndex - root.firstTileIdx();
     }
-    function selectedHistItem(): int {
-        return selectedIndex - root.firstHistIdx();
-    }
     function adjustVolume(delta: real): void {
         Services.Media.adjustVolume(delta);
     }
@@ -419,7 +476,7 @@ BasePopup {
         }
         else if (kind === "calendar")
             root.calCard()?.moveSelection(dir);
-        else if (kind === "history")
+        else if (kind === "notif")
             root.moveAction(dir);
         else
             root.stepSelection(dir);
@@ -447,7 +504,7 @@ BasePopup {
     }
     function focusNext(): void {
         const kind = root.selectedKind();
-        if (kind === "history" && root.actionCount() > 0) {
+        if (kind === "notif" && root.actionCount() > 0) {
             if (actionIndex === -1) {
                 actionIndex = 0;
                 return;
@@ -462,7 +519,7 @@ BasePopup {
     }
     function focusPrev(): void {
         const kind = root.selectedKind();
-        if (kind === "history" && actionIndex >= 0) {
+        if (kind === "notif" && actionIndex >= 0) {
             actionIndex -= 1;
             return;
         }
@@ -480,52 +537,52 @@ BasePopup {
         } else
             Services.Media.mediaToggle(player);
     }
-    function activateHistoryAction(item, action): void {
-        const live = item?.live ?? null;
+    function activateEntryAction(entry, action): void {
+        const n = entry?.n ?? null;
         let ok = false;
-        if (live) {
+        if (n) {
             try {
-                ok = Services.Notifs.activateAction(live, action);
+                ok = Services.Notifs.activateAction(n, action);
             } catch (_) {
                 ok = false;
             }
         }
-        if (ok) {
-            Services.Notifs.dismissHistoryAfterAction(item, live);
-        } else {
-            Services.Notifs.openEntry(item, launched => {
-                    if (launched)
-                        Services.Notifs.dismissHistoryEntry(item);
-                });
-        }
+        if (ok)
+            Services.Notifs.closeEntry(entry);
+        else
+            Services.Notifs.openCenterEntry(entry, () => {});
     }
     function activateActionAt(actIdx: int): void {
-        const item = Services.Notifs.history[root.selectedHistItem()] ?? null;
-        const live = item?.live ?? null;
-        const actions = Services.Notifs.secondaryActionsOf(live?.actions ?? []);
-        if (!live || actIdx < 0 || actIdx >= actions.length) {
+        const entry = root.selectedEntry();
+        const actions = Services.Notifs.secondaryActionsOf(entry?.n?.actions ?? []);
+        if (!entry || actIdx < 0 || actIdx >= actions.length) {
             actionIndex = -1;
             return;
         }
-        root.activateHistoryAction(item, actions[actIdx]);
+        root.activateEntryAction(entry, actions[actIdx]);
         actionIndex = -1;
         root.clampSelection();
         bar.closePopups();
     }
     function dismissSelected(): void {
-        if (root.selectedKind() !== "history")
+        if (root.selectedKind() !== "notif")
+            return;
+        const row = root.selectedNotifRow();
+        if (!row)
             return;
         actionIndex = -1;
-        Services.Notifs.dismissHistoryAt(root.selectedHistItem());
+        if (row.kind === "nitem")
+            Services.Notifs.closeEntry(row.entry);
+        else if (row.kind === "nheader")
+            Services.Notifs.closeGroup(row.key);
         root.clampSelection();
     }
     function activateDefaultAction(): void {
-        const item = Services.Notifs.history[root.selectedHistItem()] ?? null;
-        if (!item)
+        const entry = root.selectedEntry();
+        if (!entry)
             return;
-        Services.Notifs.openHistoryEntry(item, launched => {
-                if (launched)
-                    root.clampSelection();
+        Services.Notifs.openCenterEntry(entry, () => {
+                root.clampSelection();
             });
         actionIndex = -1;
         root.clampSelection();
@@ -553,7 +610,7 @@ BasePopup {
         }
         if (kind === "clear") {
             actionIndex = -1;
-            Services.Notifs.clearHistory();
+            Services.Notifs.clearAll();
             root.clampSelection();
             return;
         }
@@ -561,9 +618,14 @@ BasePopup {
             root.calCard()?.openSelected();
             return;
         }
-        if (kind === "history") {
+        if (kind === "notif") {
             if (actionIndex >= 0) {
                 root.activateActionAt(actionIndex);
+                return;
+            }
+            const row = root.selectedNotifRow();
+            if (row && (row.kind === "nheader" || row.kind === "nexpand")) {
+                root.toggleGroup(row.key);
                 return;
             }
             root.activateDefaultAction();
@@ -575,12 +637,12 @@ BasePopup {
         objects: [root.micSource]
     }
     Timer {
-        id: historyPolish
+        id: notifPolish
         interval: Services.Theme.focusDelay
         repeat: false
         onTriggered: {
             if (root.visible && root.selectedIndex === 0)
-                historyList.positionViewAtIndex(0, ListView.Beginning);
+                notifList.positionViewAtIndex(0, ListView.Beginning);
         }
     }
     Column {
@@ -641,7 +703,7 @@ BasePopup {
                 Rectangle {
                     width: parent.width
                     height: Services.Theme.rowHeight
-                    visible: root.hasHistory
+                    visible: root.hasNotifications
                     color: Services.Theme.bg
                     Row {
                         anchors {
@@ -651,8 +713,8 @@ BasePopup {
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 60
-                            text: "Notifications (" + Services.Notifs.history.length + ")"
+                            width: parent.width - 70
+                            text: "Notifications (" + Services.Notifs.count + ")"
                             color: Services.Theme.dim
                             font.family: Services.Theme.font
                             font.pixelSize: Services.Theme.px12
@@ -660,9 +722,9 @@ BasePopup {
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 60
+                            width: 70
                             horizontalAlignment: Text.AlignRight
-                            text: "Clear"
+                            text: "Clear all"
                             readonly property bool selected: root.selectedKind() === "clear"
                             color: selected ? Services.Theme.accent : clearArea.containsMouse ? Services.Theme.fg : Services.Theme.dim
                             font.family: Services.Theme.font
@@ -675,7 +737,7 @@ BasePopup {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     root.actionIndex = -1;
-                                    Services.Notifs.clearHistory();
+                                    Services.Notifs.clearAll();
                                     root.clampSelection();
                                 }
                             }
@@ -685,114 +747,285 @@ BasePopup {
                 Item {
                     width: parent.width
                     height: root.listHeight
-                    visible: root.hasHistory
+                    visible: root.hasNotifications
                     ListView {
-                        id: historyList
+                        id: notifList
                         anchors.fill: parent
                         clip: true
                         cacheBuffer: 400
-                        model: Services.Notifs.history
+                        model: root.notifRows
                         spacing: Services.Theme.popupSpacing
-                        delegate: Rectangle {
-                            id: historyCard
+                        delegate: Loader {
+                            id: notifRow
                             required property var modelData
                             required property int index
-                            readonly property bool selected: root.selectedIndex === root.firstHistIdx() + index
-                            readonly property string rawIcon: modelData.icon ?? ""
-                            readonly property bool isHovered: cardArea.containsMouse
-                            width: historyList.width
-                            height: content.height + 16
-                            color: selected ? Services.Theme.activeBg : historyCard.isHovered ? Services.Theme.hoverBg : Services.Theme.surface
-                            border.width: selected ? 1 : 0
-                            border.color: historyCard.isHovered ? Services.Theme.fg : historyCard.modelData.critical ? Services.Theme.danger : Services.Theme.accent
-
-                            Rectangle {
-                                anchors {
-                                    left: parent.left
-                                    top: parent.top
-                                    bottom: parent.bottom
-                                }
-                                width: 1
-                                visible: modelData.critical
-                                color: Services.Theme.danger
+                            width: notifList.width
+                            sourceComponent: notifRow.modelData.kind === "nheader" ? notifHeaderComp : notifRow.modelData.kind === "nexpand" ? notifExpandComp : notifCardComp
+                            Binding {
+                                target: notifRow.item
+                                property: "modelData"
+                                value: notifRow.modelData
+                                when: notifRow.item !== null
                             }
-                            MouseArea {
-                                id: cardArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: mouse => {
-                                    mouse.accepted = true;
-                                    root.actionIndex = -1;
-                                    Services.Notifs.openHistoryEntry(historyCard.modelData);
-                                    root.bar.closePopups();
-                                }
+                            Binding {
+                                target: notifRow.item
+                                property: "rowIndex"
+                                value: notifRow.index
+                                when: notifRow.item !== null
                             }
-                            Column {
-                                id: content
-                                anchors {
-                                    left: parent.left
-                                    right: parent.right
-                                    top: parent.top
-                                    margins: 8
-                                }
-                                spacing: 6
-                                Row {
-                                    width: parent.width
-                                    spacing: 8
-                                    NotificationIcon {
-                                        id: historyIcon
-                                        rawIcon: historyCard.rawIcon
-                                        tint: historyCard.modelData.critical ? Services.Theme.danger : "transparent"
+                        }
+                        Component {
+                            id: notifHeaderComp
+                            Item {
+                                id: notifHeader
+                                property var modelData: null
+                                property int rowIndex: -1
+                                readonly property var group: notifHeader.modelData?.group ?? null
+                                readonly property bool selected: root.selectedIndex === root.firstNotifIdx() + notifHeader.rowIndex
+                                readonly property bool hovered: headerArea.containsMouse
+                                width: notifList.width
+                                implicitHeight: 26
+                                MouseArea {
+                                    id: headerArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (notifHeader.group)
+                                            root.toggleGroup(notifHeader.group.key);
                                     }
-                                    Column {
-                                        width: parent.width - (historyIcon.showIcon ? historyIcon.width + 8 : 0)
-                                        spacing: 2
-                                        Row {
-                                            width: parent.width
-                                            spacing: 8
-                                            Text {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                width: parent.width - 52
-                                                text: modelData.summary || modelData.app || ""
-                                                color: Services.Theme.fg
-                                                font.family: Services.Theme.font
-                                                font.pixelSize: Services.Theme.px12
-                                                elide: Text.ElideRight
+                                }
+                                NotificationIcon {
+                                    id: headerIcon
+                                    anchors {
+                                        left: parent.left
+                                        leftMargin: 2
+                                        verticalCenter: parent.verticalCenter
+                                    }
+                                    iconSize: 16
+                                    rawIcon: notifHeader.group?.icon ?? ""
+                                    tint: "transparent"
+                                }
+                                Text {
+                                    anchors {
+                                        left: parent.left
+                                        leftMargin: headerIcon.showIcon ? headerIcon.width + 8 : 2
+                                        right: headerClose.left
+                                        rightMargin: 6
+                                        verticalCenter: parent.verticalCenter
+                                    }
+                                    text: notifHeader.group?.label ?? ""
+                                    color: notifHeader.selected ? Services.Theme.fg : Services.Theme.dim
+                                    font.family: Services.Theme.font
+                                    font.pixelSize: Services.Theme.px12
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    id: headerClose
+                                    anchors {
+                                        right: parent.right
+                                        rightMargin: 4
+                                        verticalCenter: parent.verticalCenter
+                                    }
+                                    width: 20
+                                    horizontalAlignment: Text.AlignRight
+                                    text: "󰅖"
+                                    visible: notifHeader.hovered || notifHeader.selected
+                                    color: headerCloseArea.containsMouse ? Services.Theme.fg : Services.Theme.dim
+                                    font.family: Services.Theme.font
+                                    font.pixelSize: Services.Theme.px10
+                                    MouseArea {
+                                        id: headerCloseArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: mouse => {
+                                            mouse.accepted = true;
+                                            if (notifHeader.group)
+                                                Services.Notifs.closeGroup(notifHeader.group.key);
+                                            root.clampSelection();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Component {
+                            id: notifExpandComp
+                            Item {
+                                id: notifExpand
+                                property var modelData: null
+                                property int rowIndex: -1
+                                readonly property var group: notifExpand.modelData?.group ?? null
+                                readonly property bool expanded: notifExpand.modelData?.expanded === true
+                                readonly property bool selected: root.selectedIndex === root.firstNotifIdx() + notifExpand.rowIndex
+                                readonly property bool hovered: expandArea.containsMouse
+                                width: notifList.width
+                                implicitHeight: 24
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 4
+                                    color: notifExpand.selected ? Services.Theme.activeBg : notifExpand.hovered ? Services.Theme.hoverBg : "transparent"
+                                }
+                                Text {
+                                    anchors {
+                                        left: parent.left
+                                        leftMargin: 4
+                                        verticalCenter: parent.verticalCenter
+                                    }
+                                    text: {
+                                        if (notifExpand.expanded)
+                                            return "Show fewer";
+                                        const n = Math.max(1, (notifExpand.group?.items.length ?? 1) - 1);
+                                        return "+" + n + " notification" + (n === 1 ? "" : "s");
+                                    }
+                                    color: notifExpand.selected ? Services.Theme.accent : Services.Theme.dim
+                                    font.family: Services.Theme.font
+                                    font.pixelSize: Services.Theme.px10
+                                }
+                                MouseArea {
+                                    id: expandArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (notifExpand.group)
+                                            root.toggleGroup(notifExpand.group.key);
+                                    }
+                                }
+                            }
+                        }
+                        Component {
+                            id: notifCardComp
+                            Rectangle {
+                                id: notifCard
+                                property var modelData: null
+                                property int rowIndex: -1
+                                readonly property var entry: notifCard.modelData?.entry ?? null
+                                readonly property var notif: notifCard.entry?.n ?? null
+                                readonly property bool critical: Services.Notifs.isCritical(notifCard.notif)
+                                readonly property bool selected: root.selectedIndex === root.firstNotifIdx() + notifCard.rowIndex
+                                readonly property bool isHovered: cardArea.containsMouse || cardCloseArea.containsMouse
+                                width: notifList.width
+                                implicitHeight: content.height + 16
+                                color: selected ? Services.Theme.activeBg : notifCard.isHovered ? Services.Theme.hoverBg : Services.Theme.surface
+                                border.width: selected ? 1 : 0
+                                border.color: notifCard.isHovered ? Services.Theme.fg : notifCard.critical ? Services.Theme.danger : Services.Theme.accent
+
+                                Rectangle {
+                                    anchors {
+                                        left: parent.left
+                                        top: parent.top
+                                        bottom: parent.bottom
+                                    }
+                                    width: 1
+                                    visible: notifCard.critical
+                                    color: Services.Theme.danger
+                                }
+                                MouseArea {
+                                    id: cardArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: mouse => {
+                                        mouse.accepted = true;
+                                        root.actionIndex = -1;
+                                        Services.Notifs.openCenterEntry(notifCard.entry);
+                                        root.bar.closePopups();
+                                    }
+                                }
+                                Column {
+                                    id: content
+                                    anchors {
+                                        left: parent.left
+                                        right: parent.right
+                                        top: parent.top
+                                        margins: 8
+                                    }
+                                    spacing: 6
+                                    Row {
+                                        width: parent.width
+                                        spacing: 8
+                                        NotificationIcon {
+                                            id: cardIcon
+                                            rawIcon: Services.Notifs.iconOf(notifCard.notif)
+                                            tint: notifCard.critical ? Services.Theme.danger : "transparent"
+                                        }
+                                        Column {
+                                            width: parent.width - (cardIcon.showIcon ? cardIcon.width + 8 : 0)
+                                            spacing: 2
+                                            Row {
+                                                width: parent.width
+                                                spacing: 8
+                                                Text {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: parent.width - timeText.width - closeSlot.width - parent.spacing * 2
+                                                    text: notifCard.notif?.summary || notifCard.entry?.app || ""
+                                                    color: Services.Theme.fg
+                                                    font.family: Services.Theme.font
+                                                    font.pixelSize: Services.Theme.px12
+                                                    elide: Text.ElideRight
+                                                }
+                                                Text {
+                                                    id: timeText
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 44
+                                                    horizontalAlignment: Text.AlignRight
+                                                    text: {
+                                                        Services.Notifs.timeTick;
+                                                        return Services.Notifs.timeAgo(notifCard.entry?.addedAt ?? 0);
+                                                    }
+                                                    color: Services.Theme.dim
+                                                    font.family: Services.Theme.font
+                                                    font.pixelSize: Services.Theme.px10
+                                                }
+                                                Item {
+                                                    id: closeSlot
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 20
+                                                    height: 20
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        text: "󰅖"
+                                                        color: cardCloseArea.containsMouse ? Services.Theme.fg : Services.Theme.dim
+                                                        font.family: Services.Theme.font
+                                                        font.pixelSize: Services.Theme.px10
+                                                    }
+                                                    MouseArea {
+                                                        id: cardCloseArea
+                                                        anchors.fill: parent
+                                                        hoverEnabled: true
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: mouse => {
+                                                            mouse.accepted = true;
+                                                            root.actionIndex = -1;
+                                                            Services.Notifs.closeEntry(notifCard.entry);
+                                                            root.clampSelection();
+                                                        }
+                                                    }
+                                                }
                                             }
                                             Text {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                width: 44
-                                                horizontalAlignment: Text.AlignRight
-                                                text: {
-                                                    Services.Notifs.timeTick;
-                                                    return Services.Notifs.timeAgo(modelData.time);
-                                                }
+                                                width: parent.width
+                                                visible: text !== ""
+                                                text: Services.Notifs.richBody(notifCard.notif?.body ?? "")
                                                 color: Services.Theme.dim
                                                 font.family: Services.Theme.font
-                                                font.pixelSize: Services.Theme.px10
+                                                font.pixelSize: Services.Theme.px12
+                                                textFormat: Text.StyledText
+                                                wrapMode: Text.WordWrap
+                                                maximumLineCount: Services.Theme.centerBodyMaxLines
+                                                elide: Text.ElideRight
                                             }
-                                        }
-                                        Text {
-                                            width: parent.width
-                                            visible: (modelData.body ?? "") !== ""
-                                            text: Services.Notifs.richBody(modelData.body)
-                                            color: Services.Theme.dim
-                                            font.family: Services.Theme.font
-                                            font.pixelSize: Services.Theme.px12
-                                            textFormat: Text.StyledText
-                                            wrapMode: Text.WordWrap
-                                            maximumLineCount: Services.Theme.historyBodyMaxLines
-                                            elide: Text.ElideRight
-                                        }
-                                        ActionPills {
-                                            width: parent.width
-                                            actions: Services.Notifs.secondaryActionsOf(modelData.live?.actions ?? [])
-                                            focusedIndex: historyCard.selected ? root.actionIndex : -1
-                                            onPicked: action => {
-                                                root.actionIndex = -1;
-                                                root.activateHistoryAction(historyCard.modelData, action);
-                                                root.bar.closePopups();
+                                            ActionPills {
+                                                width: parent.width
+                                                actions: Services.Notifs.secondaryActionsOf(notifCard.notif?.actions ?? [])
+                                                focusedIndex: notifCard.selected ? root.actionIndex : -1
+                                                onPicked: action => {
+                                                    root.actionIndex = -1;
+                                                    root.activateEntryAction(notifCard.entry, action);
+                                                    root.bar.closePopups();
+                                                }
                                             }
                                         }
                                     }
