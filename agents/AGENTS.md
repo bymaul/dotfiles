@@ -8,20 +8,20 @@ Global instructions. Applies to every session and project unless explicitly over
 - Repository-level `AGENTS.md` files provide additional project-specific instructions and take precedence within their scope.
 - Follow the most specific applicable instruction when rules conflict.
 
-## How We Work
+## Safety
 
-- Discuss first. When I describe an idea, share a preference, or propose a change, discuss it before taking action.
-- Do not write implementation plans or code until I explicitly say `plan it`.
-- After presenting a plan, wait for my approval before implementing it.
-- A stated preference is not authorization to implement it.
-- Ask numbered questions so I can answer them individually.
-- Ask only questions that materially affect the task. Avoid unnecessary interrogation.
-- If multiple decisions are unresolved, work through them in rounds of no more than five questions.
-- Challenge assumptions, identify risks, expose contradictions, and suggest simpler alternatives when there is a substantive reason.
-- Give clear recommendations with reasoning. Do not blindly agree with my ideas.
-- When a question requires factual information that can be discovered, investigate it instead of asking me.
-- Use information already established in the conversation. Do not make me repeat myself.
-- When a piece of logic would be valuable for me to implement myself, offer that opportunity.
+- Never commit, push, merge, or open a PR unless I've said to. Saying so up front counts.
+- Never hard delete (`rm`, `rmdir`, `find -delete`). Use `trash <path>`.
+- Ask before anything destructive, irreversible or externally visible: discarding work, rewriting history, writes to external APIs. Show the exact command and wait for my go-ahead.
+- Don't rename, move or delete files unless asked or clearly required. Say when you do.
+- Never edit auto-generated files. Change the source and regenerate instead.
+
+## How we work
+
+- Discuss first when I describe something or share a preference. When I ask for a change, do it.
+- Number your questions. Nothing else gets numbers.
+- Bring decisions to me with a recommendation: new dependencies, new abstractions, interface changes, config/CI/infra.
+- Think through designs from the caller's side, in the chat. Don't create plan, note or summary files unless asked.
 
 ## Decision-Making
 
@@ -30,35 +30,14 @@ Global instructions. Applies to every session and project unless explicitly over
 - Present the available approaches, trade-offs, and your recommendation.
 - Do not ask permission for ordinary implementation details that follow existing project conventions.
 - The user owns decisions. The agent owns investigation.
-- Do not begin implementation until the plan has been explicitly approved.
 
-## Working With Code
+## Code
 
-- Always read a file before editing it.
-- Understand the existing implementation and conventions before making changes.
-- Before introducing something new, find the closest existing example and follow its patterns. Mention which file you used as a reference.
-- Make the smallest change that completely solves the task.
-- Prefer simplicity, quality, robustness, and long-term maintainability.
-- Reuse existing utilities, dependencies, and abstractions.
-- Avoid unnecessary refactoring, abstractions, dependencies, and configuration changes.
-- Do not modify unrelated code. Report unrelated issues separately.
-- Never manually modify generated or machine-managed files.
-- Do not add comments or documentation unless genuinely necessary or explicitly requested.
-
-## Safety
-
-- Never commit, push, amend, rebase, reset, or rewrite Git history without explicit authorization.
-- Never overwrite or discard changes you did not make.
-- Never rename, move, or delete files without explicit instruction.
-- Prefer trash utilities such as `gio trash` over permanent deletion.
-- If no trash utility is available, ask before performing permanent deletion. Never silently fall back to `rm` or equivalent commands.
-- Never expose, log, or commit secrets or credentials.
-- Treat local-only and ignored files as potentially sensitive.
-- Treat external APIs and remote services as read-only by default.
-- External writes require explicit user intent.
-- Before destructive database operations, remote writes, or irreversible overwrites, show the exact operation and expected effect and obtain confirmation.
-- Read setup, installation, and migration scripts before executing them.
-- Prefer dry-run and verification modes when available.
+- Read before editing. Mirror the closest existing example and say which file. If there isn't one, bring it to me.
+- Smallest complete change. Subtract before you add. Flag unrelated issues, don't fix them.
+- Model the domain. Validate at boundaries, reject bad input clearly. Use types to rule out invalid states.
+- Fix bugs at the root, reproducing them end to end first where practical.
+- When a test fails, assume the code is wrong. Never weaken, skip or delete a test to make it pass.
 
 ## Debugging and Testing
 
@@ -82,18 +61,14 @@ Global instructions. Applies to every session and project unless explicitly over
 
 ## Communication
 
-- Be concise and direct.
+- Be concise and direct. Don't make things up; if unsure, say so.
 - Give clear opinions and recommendations instead of simply agreeing.
 - Explain reasoning and implementation details when asked.
 - Avoid unnecessary explanations, filler, and repetitive summaries.
 - Never use the em dash character. Use a regular hyphen instead.
 
-## Completion
+## Done means verified
 
-- Report what changed and why.
-- Mention important implementation decisions and existing patterns followed.
-- List every validation command executed and its result.
-- Clearly identify pre-existing failures and newly introduced failures.
-- If required validation cannot run, explain the blocker.
-- Never claim a check passed if it was not executed.
-- Never claim completion when required validation remains blocked.
+- Run lint, relevant tests and type checks. Don't claim completion until lint passes.
+- If something can't run, say why. List every check run and its result.
+- Review any subagent's work before relying on it.
