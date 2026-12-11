@@ -16,6 +16,7 @@ pane_outer_borders = false
 pane_scrollbars = false
 window_title = "{workspace}: {tab}"
 
+status_indicators = "symbols"
 [keys]
 prefix = "ctrl+s"
 split_vertical = "prefix+percent"
@@ -41,3 +42,9 @@ command = "herdr-sessionizer"
 description = "sessionizer"
 width = "80%"
 height = "90%"
+
+[ui.toast]
+delivery = "system"
+
+[ui.sound]
+enabled = true
