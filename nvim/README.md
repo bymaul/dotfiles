@@ -1,13 +1,13 @@
 # nvim
 
-A lean Neovim 0.12+ config built on native `vim.pack` (no plugin manager).
+A lean Neovim 0.13+ config built on native `vim.pack` (no plugin manager).
 
 Part of [dotfiles](https://github.com/bymaul/dotfiles) — installed as the `nvim`
 extra via `./install.sh --category extras` or `./install.sh nvim`.
 
 ## Requirements
 
-- Neovim 0.12 or newer
+- Neovim 0.13 or newer
 - `git`, `make`, `unzip`, and a C compiler
 - `ripgrep`, `fd`
 
@@ -23,6 +23,7 @@ cd ~/dotfiles
 
 This links `nvim/` to `~/.config/nvim`. Plugins are installed on first launch.
 LSP servers and formatters are auto-installed via mason on startup.
+Use `:packdel ++all` to remove inactive plugins.
 
 Want just the editor config? Link it manually:
 

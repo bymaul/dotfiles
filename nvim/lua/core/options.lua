@@ -14,6 +14,7 @@ o.tabstop = 2
 
 -- Scrolling & cursor
 o.scrolloff = 10
+o.scrolloffpad = 1
 o.cursorline = true
 o.cursorlineopt = "number"
 o.updatetime = 250
@@ -27,7 +28,7 @@ o.wrap = false
 
 -- Folding
 o.foldmethod = "expr"
-o.foldexpr = "v:lua.vim.treesitter.foldexpr()"
+o.foldexpr = vim.treesitter.foldexpr
 o.foldlevel = 99
 o.foldlevelstart = 99
 o.foldminlines = 2
@@ -45,7 +46,6 @@ o.splitright = true
 -- Editing
 o.undofile = true
 o.confirm = true
-o.autoread = true
 
 -- Invisible characters
 o.list = true

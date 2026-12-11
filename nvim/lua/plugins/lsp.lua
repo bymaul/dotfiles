@@ -24,11 +24,13 @@ vim.diagnostic.config {
   signs = { text = { ERROR = "", WARN = "", INFO = "", HINT = "" } },
 }
 
+local highlight_group = vim.api.nvim_create_augroup("custom-lsp-highlight", { clear = true })
+
 vim.api.nvim_create_autocmd("LspAttach", {
   callback = function(event)
     local builtin = require "telescope.builtin"
     local map = function(lhs, rhs, desc)
-      vim.keymap.set("n", lhs, rhs, { buffer = event.buf, desc = desc })
+      vim.keymap.set("n", lhs, rhs, { buf = event.buf, desc = desc })
     end
     map("gd", builtin.lsp_definitions, "Go to definition")
     map("grr", builtin.lsp_references, "Go to references")
@@ -38,15 +40,14 @@ vim.api.nvim_create_autocmd("LspAttach", {
 
     local client = vim.lsp.get_client_by_id(event.data.client_id)
     if client and client:supports_method("textDocument/documentHighlight", event.buf) then
-      local group = vim.api.nvim_create_augroup("custom-lsp-highlight", { clear = false })
       vim.api.nvim_create_autocmd({ "CursorHold", "CursorHoldI" }, {
-        buffer = event.buf,
-        group = group,
+        buf = event.buf,
+        group = highlight_group,
         callback = vim.lsp.buf.document_highlight,
       })
       vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
-        buffer = event.buf,
-        group = group,
+        buf = event.buf,
+        group = highlight_group,
         callback = vim.lsp.buf.clear_references,
       })
     end
@@ -56,6 +57,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
 vim.api.nvim_create_autocmd("LspDetach", {
   callback = function(event)
     vim.lsp.buf.clear_references()
-    vim.api.nvim_clear_autocmds { group = "custom-lsp-highlight", buffer = event.buf }
+    vim.api.nvim_clear_autocmds { group = highlight_group, buf = event.buf }
   end,
 })

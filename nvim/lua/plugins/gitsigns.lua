@@ -11,7 +11,7 @@ gs.setup {
   current_line_blame = false,
   on_attach = function(buffer)
     local function map(l, r, desc)
-      vim.keymap.set("n", l, r, { buffer = buffer, desc = "Git: " .. desc })
+      vim.keymap.set("n", l, r, { buf = buffer, desc = "Git: " .. desc })
     end
 
     map("]h", gs.next_hunk, "Next Hunk")
