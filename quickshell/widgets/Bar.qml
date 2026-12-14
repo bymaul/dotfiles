@@ -274,6 +274,35 @@ PanelWindow {
         onClicked: Services.Modes.toggleCaffeine()
     }
 
+    component BatteryIcon: BarIcon {
+        id: root
+        required property var bar
+        readonly property real levelPct: Services.Power.level * 100
+        visible: Services.Power.hasBattery
+        glyph: {
+            if (!Services.Power.hasBattery)
+                return "󰂎";
+            if (Services.Power.charging)
+                return "󰂄";
+            if (root.levelPct >= 90)
+                return "󰁹";
+            if (root.levelPct >= 70)
+                return "󰂂";
+            if (root.levelPct >= 50)
+                return "󰁾";
+            if (root.levelPct >= 30)
+                return "󰁼";
+            if (root.levelPct >= 10)
+                return "󰁺";
+            return "󰂎";
+        }
+        suffix: Services.Power.pct + "%"
+        glyphColor: Services.Power.levelColor(Services.Power.pct)
+        tipText: Services.Power.statusLine
+        tipAnchor: bar
+        onClicked: bar.togglePopup("control")
+    }
+
     component MemCpu: Item {
         id: root
         required property var bar
@@ -426,6 +455,9 @@ PanelWindow {
             }
             Tray {}
             MemCpu {
+                bar: root.bar
+            }
+            BatteryIcon {
                 bar: root.bar
             }
         }

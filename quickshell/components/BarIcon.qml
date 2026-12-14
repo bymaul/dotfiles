@@ -4,7 +4,9 @@ import "../services" as Services
 Item {
     id: root
     required property string glyph
+    property string suffix: ""
     property color glyphColor: Services.Theme.fg
+    property color suffixColor: root.glyphColor
     property int pixelSize: Services.Theme.px13
     property string tipText: ""
     property var tipAnchor: null
@@ -12,10 +14,10 @@ Item {
     property bool tipHover: false
     property int hPadding: Services.Theme.barIconPadding
     signal clicked
-    implicitWidth: label.width + hPadding * 2
-    implicitHeight: label.height
+    implicitWidth: content.width + hPadding * 2
+    implicitHeight: content.height
     width: implicitWidth
-    height: label.height
+    height: content.height
     function showTip(): void {
         if (root.tipText === "" || !root.tipAnchor || !root.tipHover)
             return;
@@ -36,13 +38,26 @@ Item {
         root.tipHover = true;
         tipTimer.restart();
     }
-    Text {
-        id: label
+    Row {
+        id: content
         anchors.centerIn: parent
-        text: root.glyph
-        color: root.glyphColor
-        font.family: Services.Theme.font
-        font.pixelSize: root.pixelSize
+        spacing: Services.Theme.tightSpacing
+        Text {
+            id: label
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.glyph
+            color: root.glyphColor
+            font.family: Services.Theme.font
+            font.pixelSize: root.pixelSize
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.suffix !== ""
+            text: root.suffix
+            color: root.suffixColor
+            font.family: Services.Theme.font
+            font.pixelSize: root.pixelSize
+        }
     }
     MouseArea {
         id: hoverArea
