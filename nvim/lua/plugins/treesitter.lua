@@ -1,5 +1,18 @@
-local parsers =
-  { "bash", "css", "go", "html", "javascript", "json", "lua", "markdown", "php", "tsx", "typescript", "yaml" }
+local parsers = {
+  "bash",
+  "blade",
+  "css",
+  "go",
+  "html",
+  "javascript",
+  "json",
+  "lua",
+  "markdown",
+  "php",
+  "tsx",
+  "typescript",
+  "yaml",
+}
 
 require("nvim-treesitter").setup {
   install_dir = vim.fn.stdpath "data" .. "/site",

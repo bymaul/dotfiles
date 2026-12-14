@@ -9,7 +9,7 @@ vim.lsp.config("*", {
   ),
 })
 
-local servers = { "gopls", "intelephense", "lua_ls", "tailwindcss", "vtsls" }
+local servers = { "gopls", "phpantom_lsp", "lua_ls", "tailwindcss", "vtsls" }
 vim.lsp.enable(servers)
 
 require("mason-tool-installer").setup {
