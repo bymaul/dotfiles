@@ -96,8 +96,8 @@ DeviceListBase {
             return;
         if (typeof device.address !== "string" || !/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(device.address))
             return;
-        pairErrorClear.stop();
-        root.pairError = "";
+        errorClear.stop();
+        root.errorText = "";
         root.pairTimedOut = false;
         root.pairingAddr = device.address;
         pairProc.command = ["sh", "-c", 'timeout 30 bluetoothctl pair "$1" && timeout 10 bluetoothctl trust "$1" && timeout 30 bluetoothctl connect "$1"', "sh", device.address];
@@ -105,13 +105,13 @@ DeviceListBase {
         pairTimeout.restart();
     }
     property string pairingAddr: ""
-    property string pairError: ""
+    property string errorText: ""
     property bool pairTimedOut: false
     Timer {
-        id: pairErrorClear
+        id: errorClear
         interval: 5000
         repeat: false
-        onTriggered: root.pairError = ""
+        onTriggered: root.errorText = ""
     }
     Process {
         id: pairProc
@@ -128,8 +128,8 @@ DeviceListBase {
             }
             root.pairingAddr = "";
             if (exitCode !== 0) {
-                root.pairError = "Pairing failed - try again";
-                pairErrorClear.restart();
+                root.errorText = "Pairing failed - try again";
+                errorClear.restart();
             }
         }
     }
@@ -143,8 +143,8 @@ DeviceListBase {
             root.pairTimedOut = true;
             pairProc.running = false;
             pairProc.signal(9);
-            root.pairError = "Pairing timed out - try again";
-            pairErrorClear.restart();
+            root.errorText = "Pairing timed out - try again";
+            errorClear.restart();
         }
     }
     function deviceGlyph(dev: var): string {
@@ -158,9 +158,32 @@ DeviceListBase {
             return "󰂯";
         return "󰂲";
     }
+    readonly property bool adapterBlocked: Bluetooth.defaultAdapter?.state === BluetoothAdapterState.Blocked
     function toggleEnabled(): void {
-        if (Bluetooth.defaultAdapter)
-            Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled;
+        const adapter = Bluetooth.defaultAdapter;
+        if (!adapter)
+            return;
+        if (adapter.enabled) {
+            adapter.enabled = false;
+            return;
+        }
+        if (!root.adapterBlocked) {
+            adapter.enabled = true;
+            return;
+        }
+        if (unblockProc.running)
+            return;
+        unblockProc.running = true;
+    }
+    Process {
+        id: unblockProc
+        command: ["timeout", "15", "sh", "-c", "rfkill unblock bluetooth && bluetoothctl power on"]
+        onExited: exitCode => {
+            if (exitCode === 0)
+                return;
+            root.errorText = "Could not unblock Bluetooth";
+            errorClear.restart();
+        }
     }
     function toggleScan(): void {
         if (!Bluetooth.defaultAdapter)
@@ -219,11 +242,13 @@ DeviceListBase {
         return s;
     }
     function headerStatus(): string {
-        if (root.pairError !== "")
-            return root.pairError;
+        if (root.errorText !== "")
+            return root.errorText;
         const adapter = Bluetooth.defaultAdapter;
         if (!adapter)
             return "No Bluetooth adapter found";
+        if (root.adapterBlocked)
+            return "Bluetooth blocked by rfkill";
         if (!adapter.enabled)
             return "Bluetooth is off";
         const devs = root.sortedDevices;
@@ -253,7 +278,7 @@ DeviceListBase {
             title: "Bluetooth"
             statusText: root.headerStatus()
             statusColor: Services.Theme.dim
-            enableLabel: Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.enabled ? "󰂲  Disable" : "󰂯  Enable"
+            enableLabel: root.adapterBlocked ? "󰂯  Unblock" : Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.enabled ? "󰂲  Disable" : "󰂯  Enable"
             scanLabel: Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.discovering ? "󰑓  Scanning..." : "󰑐  Scan"
             onEnableClicked: root.toggleEnabled()
             onScanClicked: root.toggleScan()
@@ -296,7 +321,7 @@ DeviceListBase {
             }
             EmptyStateText {
                 visible: Bluetooth.defaultAdapter && !Bluetooth.defaultAdapter.enabled
-                text: "󰂲 Bluetooth is off · press e to enable"
+                text: root.adapterBlocked ? "󰂲 Bluetooth blocked by rfkill · press e to unblock" : "󰂲 Bluetooth is off · press e to enable"
             }
             EmptyStateText {
                 visible: Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.enabled && root.sortedDevices.length === 0
