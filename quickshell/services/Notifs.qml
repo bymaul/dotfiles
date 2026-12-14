@@ -193,26 +193,7 @@ exit 1
             app: notifs.groupLabel(n),
             addedAt: typeof n.addedAt === "number" ? n.addedAt : Date.now()
         };
-        let next = [entry, ...notifs.center];
-        const dropped = [];
-        let kept = 0;
-        next = next.filter(e => {
-            if (e.key !== key)
-                return true;
-            kept += 1;
-            if (kept <= Theme.centerPerApp)
-                return true;
-            dropped.push(e);
-            return false;
-        });
-        if (next.length > Theme.centerMax) {
-            for (const e of next.slice(Theme.centerMax))
-                dropped.push(e);
-            next = next.slice(0, Theme.centerMax);
-        }
-        notifs.center = next;
-        for (const e of dropped)
-            notifs.disposeEntry(e);
+        notifs.center = [entry, ...notifs.center];
     }
     function removeByNotification(n): void {
         if (!n)

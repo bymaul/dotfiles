@@ -186,8 +186,6 @@ Singleton {
     property int lowToastTimeout: 3000
     property int criticalToastTimeout: 30000
     property int toastMax: 5
-    property int centerMax: 20
-    property int centerPerApp: 3
     property int toastBodyMaxLines: 3
     property int centerBodyMaxLines: 4
 

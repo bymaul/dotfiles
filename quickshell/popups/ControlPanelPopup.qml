@@ -864,7 +864,6 @@ BasePopup {
                                 implicitHeight: 24
                                 Rectangle {
                                     anchors.fill: parent
-                                    radius: 4
                                     color: notifExpand.selected ? Services.Theme.activeBg : notifExpand.hovered ? Services.Theme.hoverBg : "transparent"
                                 }
                                 Text {
