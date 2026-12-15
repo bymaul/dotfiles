@@ -37,16 +37,35 @@ Item {
         id: secRoot
         anchors.fill: parent
         visible: !root.isMain
+        focus: root.locked && root.claimsFocus && !root.context.inputReady
+        Keys.onPressed: event => {
+            if (!root.context.inputReady) {
+                root.context.revealInput();
+                event.accepted = true;
+                Qt.callLater(() => {
+                    if (secField.enabled)
+                        secField.forceActiveFocus();
+                });
+            }
+        }
         Rectangle {
             anchors.fill: parent
             color: "#000000"
+        }
+        Text {
+            anchors.centerIn: parent
+            visible: !root.context.inputReady
+            text: "Press any key to continue"
+            color: Services.Theme.fg
+            font.family: Services.Theme.font
+            font.pixelSize: Services.Theme.px13
         }
         TextInput {
             id: secField
             width: 1
             height: 1
             opacity: 0
-            enabled: !root.context.unlockInProgress
+            enabled: root.context.inputReady && !root.context.unlockInProgress
             echoMode: TextInput.Password
             onTextChanged: root.context.currentText = text
             onActiveFocusChanged: {
@@ -73,9 +92,14 @@ Item {
             interval: 150
             repeat: false
             onTriggered: {
-                if (!root.claimsFocus || !secRoot.visible || !secField.enabled)
+                if (!root.claimsFocus || !secRoot.visible)
                     return;
-                secField.forceActiveFocus();
+                if (root.context.inputReady) {
+                    if (secField.enabled)
+                        secField.forceActiveFocus();
+                } else {
+                    secRoot.forceActiveFocus();
+                }
             }
         }
         Timer {
@@ -83,21 +107,30 @@ Item {
             interval: 100
             repeat: false
             onTriggered: {
-                if (root.claimsFocus && secRoot.visible && secField.enabled && !secField.activeFocus)
-                    secField.forceActiveFocus();
+                if (!root.claimsFocus || !secRoot.visible)
+                    return;
+                if (root.context.inputReady) {
+                    if (secField.enabled && !secField.activeFocus)
+                        secField.forceActiveFocus();
+                } else if (!secRoot.activeFocus) {
+                    secRoot.forceActiveFocus();
+                }
             }
         }
         Timer {
             id: secGuard
             interval: 500
             repeat: true
-            running: root.locked && secRoot.visible && secField.enabled
+            running: root.locked && secRoot.visible
             onTriggered: {
                 if (!root.claimsFocus || !secRoot.visible)
                     return;
-                if (secField.activeFocus)
-                    return;
-                secField.forceActiveFocus();
+                if (root.context.inputReady) {
+                    if (secField.enabled && !secField.activeFocus)
+                        secField.forceActiveFocus();
+                } else if (!secRoot.activeFocus) {
+                    secRoot.forceActiveFocus();
+                }
             }
         }
         onVisibleChanged: {
@@ -109,6 +142,17 @@ Item {
         id: mainRoot
         anchors.fill: parent
         visible: root.isMain
+        focus: root.locked && root.claimsFocus && !root.context.inputReady
+        Keys.onPressed: event => {
+            if (!root.context.inputReady) {
+                root.context.revealInput();
+                event.accepted = true;
+                Qt.callLater(() => {
+                    if (field.enabled)
+                        field.forceActiveFocus();
+                });
+            }
+        }
         Rectangle {
             anchors.fill: parent
             color: Services.Theme.bg
@@ -160,17 +204,14 @@ Item {
             Rectangle {
                 id: card
                 width: parent.width
-                implicitHeight: cardCol.implicitHeight + 40
+                implicitHeight: authControls.implicitHeight + 40
+                visible: root.context.inputReady
                 color: Services.Theme.surface
                 border.width: 1
                 border.color: root.context.showFailure ? Services.Theme.danger : Services.Theme.border
                 radius: 0
-                transform: Translate {
-                    id: shakeT
-                    x: 0
-                }
                 Column {
-                    id: cardCol
+                    id: authControls
                     anchors {
                         left: parent.left
                         right: parent.right
@@ -216,7 +257,7 @@ Item {
                             echoMode: TextInput.Password
                             font.family: Services.Theme.font
                             font.pixelSize: Services.Theme.px13
-                            enabled: root.isMain && !root.context.unlockInProgress
+                            enabled: root.context.inputReady && !root.context.unlockInProgress
                             onTextChanged: root.context.currentText = text
                             onActiveFocusChanged: {
                                 if (!activeFocus && root.locked && root.claimsFocus && field.enabled && mainRoot.visible)
@@ -268,6 +309,20 @@ Item {
             }
         }
         Text {
+            id: inputHint
+            anchors {
+                bottom: statusRow.top
+                bottomMargin: 12 + (Services.Notifs.count > 0 ? notificationText.implicitHeight + 10 : 0)
+                horizontalCenter: parent.horizontalCenter
+            }
+            visible: !root.context.inputReady
+            text: "Press any key to continue"
+            color: Services.Theme.fg
+            opacity: 0.8
+            font.family: Services.Theme.font
+            font.pixelSize: Services.Theme.px12
+        }
+        Text {
             anchors {
                 top: contentCol.bottom
                 topMargin: 10
@@ -285,6 +340,7 @@ Item {
         }
         readonly property var lockPlayer: Services.Media.activePlayer
         Text {
+            id: notificationText
             anchors {
                 bottom: statusRow.top
                 bottomMargin: 12
@@ -382,52 +438,19 @@ Item {
                 font.pixelSize: Services.Theme.px12
             }
         }
-        SequentialAnimation {
-            id: shakeAnim
-            NumberAnimation {
-                target: shakeT
-                property: "x"
-                from: 0
-                to: 12
-                duration: 55
-            }
-            NumberAnimation {
-                target: shakeT
-                property: "x"
-                from: 12
-                to: -10
-                duration: 80
-            }
-            NumberAnimation {
-                target: shakeT
-                property: "x"
-                from: -10
-                to: 6
-                duration: 70
-            }
-            NumberAnimation {
-                target: shakeT
-                property: "x"
-                from: 6
-                to: 0
-                duration: 60
-            }
-        }
-        Connections {
-            target: root.context
-            function onShowFailureChanged() {
-                if (root.context.showFailure)
-                    shakeAnim.restart();
-            }
-        }
         Timer {
             id: initialFocus
             interval: 150
             repeat: false
             onTriggered: {
-                if (!root.claimsFocus || !mainRoot.visible || !field.enabled)
+                if (!root.claimsFocus || !mainRoot.visible)
                     return;
-                field.forceActiveFocus();
+                if (root.context.inputReady) {
+                    if (field.enabled)
+                        field.forceActiveFocus();
+                } else {
+                    mainRoot.forceActiveFocus();
+                }
             }
         }
         Timer {
@@ -447,9 +470,13 @@ Item {
             onTriggered: {
                 if (!root.claimsFocus || !mainRoot.visible)
                     return;
-                if (!field.enabled || field.activeFocus)
-                    return;
-                field.forceActiveFocus();
+                if (root.context.inputReady) {
+                    if (!field.enabled || field.activeFocus)
+                        return;
+                    field.forceActiveFocus();
+                } else if (!mainRoot.activeFocus) {
+                    mainRoot.forceActiveFocus();
+                }
             }
         }
         onVisibleChanged: {

@@ -74,6 +74,10 @@ PanelWindow {
     function lockSecure(): bool {
         return bar.sessionLock ? bar.sessionLock.secure === true : false;
     }
+    function prepareLockForScreenOff(): void {
+        if (bar.lockContext && typeof bar.lockContext.prepareForScreenOff === "function")
+            bar.lockContext.prepareForScreenOff();
+    }
     function lockScreen(): void {
         Services.LockIntent.markLocked();
         bar.closePopups();

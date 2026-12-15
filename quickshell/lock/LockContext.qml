@@ -7,6 +7,7 @@ Scope {
     id: root
     signal unlocked()
     property string currentText: ""
+    property bool inputReady: false
     property bool unlockInProgress: false
     property bool showFailure: false
     property bool applyingPamResult: false
@@ -15,10 +16,21 @@ Scope {
     property int shownSurfaces: 0
     readonly property bool lockShown: root.shownSurfaces > 0
     function surfaceShown(on: bool): void {
-        if (on)
+        if (on) {
+            if (root.shownSurfaces === 0)
+                root.inputReady = false;
             root.shownSurfaces += 1;
-        else if (root.shownSurfaces > 0)
+        } else if (root.shownSurfaces > 0) {
             root.shownSurfaces -= 1;
+        }
+    }
+    function revealInput(): void {
+        if (root.lockShown)
+            root.inputReady = true;
+    }
+    function prepareForScreenOff(): void {
+        root.reset();
+        root.inputReady = false;
     }
     property int lockoutSecsLeft: 0
     property bool rateLimited: false
@@ -263,6 +275,7 @@ Scope {
     function clearAuth(): void {
         pamWatchdog.stop();
         currentText = "";
+        inputReady = false;
         showFailure = false;
         authMessage = "";
         unlockInProgress = false;

@@ -51,6 +51,7 @@ ShellRoot {
         }
         function lock(): void { bar.lockScreen(); }
         function locked(): bool { return bar.lockSecure(); }
+        function screenOff(): void { bar.prepareLockForScreenOff(); }
         function powerKey(): void { bar.handlePowerKey(); }
         function screenshot(mode: string): void {
             if (typeof mode !== "string" || mode.length > 16)

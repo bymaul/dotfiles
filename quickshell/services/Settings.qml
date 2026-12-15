@@ -264,7 +264,7 @@ Singleton {
         if (settings.screenOffTimeout > 0) {
             L.push("listener {");
             L.push("    timeout = " + settings.screenOffTimeout);
-            L.push("    on-timeout = qs ipc call bar lock; hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'");
+            L.push("    on-timeout = qs ipc call bar lock; qs ipc call bar screenOff; hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'");
             L.push("    on-resume = qs-wake");
             L.push("}");
             L.push("");

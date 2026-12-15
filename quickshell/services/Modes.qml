@@ -59,11 +59,22 @@ Singleton {
         modes.setBluelight(!modes.bluelightActive);
     }
     Process {
-        id: inhibitProc
-        command: ["systemd-inhibit", "--what=idle:sleep", "--who=Quickshell", "--why=Caffeine mode", "sleep", "infinity"]
+        id: sleepInhibitProc
+        command: ["systemd-inhibit", "--what=sleep", "--who=Quickshell", "--why=Caffeine mode", "sleep", "infinity"]
         running: modes.caffeineActive
         onExited: exitCode => {
             if (modes.caffeineActive && exitCode !== 0) {
+                modes.caffeineActive = false;
+                Notifs.notify({app: "caffeine", summary: "Caffeine failed", body: "inhibitor exited, turned off", timeout: Theme.osdTimeout});
+            }
+        }
+    }
+    Process {
+        id: idleInhibitProc
+        command: ["systemd-inhibit", "--what=idle", "--who=Quickshell", "--why=Caffeine mode", "sleep", "infinity"]
+        running: modes.caffeineActive && !LockIntent.locked
+        onExited: exitCode => {
+            if (modes.caffeineActive && !LockIntent.locked && exitCode !== 0) {
                 modes.caffeineActive = false;
                 Notifs.notify({app: "caffeine", summary: "Caffeine failed", body: "inhibitor exited, turned off", timeout: Theme.osdTimeout});
             }
