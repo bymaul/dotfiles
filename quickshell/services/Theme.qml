@@ -42,7 +42,7 @@ Singleton {
         }
     }
 
-    property string barBg: "#d9" + root.bg.slice(1)
+    property string barBg: "#f2" + root.bg.slice(1)
     property string bg: root.pick("ui", "bg", "#141415")
     property string surface: root.pick("ui", "surface", "#1c1c24")
     property string hoverBg: root.pick("ui", "overlay", "#252530")

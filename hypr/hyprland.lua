@@ -38,8 +38,8 @@ hl.config({
 	},
 	decoration = {
 		rounding = 0,
-		active_opacity = 0.96,
-		inactive_opacity = 0.94,
+		active_opacity = 0.98,
+		inactive_opacity = 0.96,
 		shadow = {
 			enabled = true,
 			range = 6,
@@ -184,7 +184,7 @@ hl.window_rule({
 hl.window_rule({
 	name = "float-transparency",
 	match = { float = true },
-	opacity = "0.9 override 0.9 override",
+	opacity = "0.95 override 0.95 override",
 })
 
 hl.window_rule({
