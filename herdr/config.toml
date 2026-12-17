@@ -10,22 +10,17 @@ new_cwd = "follow"
 [ui]
 sidebar_start_collapsed = true
 sidebar_collapsed_mode = "hidden"
-tab_bar_position = "top"
 pane_gaps = false
 pane_outer_borders = false
 pane_scrollbars = false
 window_title = "{workspace}: {tab}"
-
 status_indicators = "symbols"
+
 [keys]
 prefix = "ctrl+s"
 split_vertical = "prefix+percent"
 split_horizontal = ["prefix+quote", "prefix+minus"]
 reload_config = "prefix+shift+r"
-resize_pane_left = "ctrl+shift+alt+left"
-resize_pane_down = "ctrl+shift+alt+down"
-resize_pane_up = "ctrl+shift+alt+up"
-resize_pane_right = "ctrl+shift+alt+right"
 
 [[keys.command]]
 key = "prefix+G"
