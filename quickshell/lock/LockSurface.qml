@@ -48,6 +48,17 @@ Item {
                 });
             }
         }
+        MouseArea {
+            anchors.fill: parent
+            enabled: !root.context.inputReady
+            onClicked: {
+                root.context.revealInput();
+                Qt.callLater(() => {
+                    if (secField.enabled)
+                        secField.forceActiveFocus();
+                });
+            }
+        }
         Rectangle {
             anchors.fill: parent
             color: "#000000"
@@ -55,7 +66,7 @@ Item {
         Text {
             anchors.centerIn: parent
             visible: !root.context.inputReady
-            text: "Press any key to continue"
+            text: "Click or press any key to continue"
             color: Services.Theme.fg
             font.family: Services.Theme.font
             font.pixelSize: Services.Theme.px13
@@ -147,6 +158,17 @@ Item {
             if (!root.context.inputReady) {
                 root.context.revealInput();
                 event.accepted = true;
+                Qt.callLater(() => {
+                    if (field.enabled)
+                        field.forceActiveFocus();
+                });
+            }
+        }
+        MouseArea {
+            anchors.fill: parent
+            enabled: !root.context.inputReady
+            onClicked: {
+                root.context.revealInput();
                 Qt.callLater(() => {
                     if (field.enabled)
                         field.forceActiveFocus();
@@ -316,7 +338,7 @@ Item {
                 horizontalCenter: parent.horizontalCenter
             }
             visible: !root.context.inputReady
-            text: "Press any key to continue"
+            text: "Click or press any key to continue"
             color: Services.Theme.fg
             opacity: 0.8
             font.family: Services.Theme.font
