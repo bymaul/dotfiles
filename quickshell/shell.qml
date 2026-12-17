@@ -122,7 +122,8 @@ ShellRoot {
         implicitHeight: 1
         readonly property string anchorName: anchor.targetScreen?.name ?? ""
         readonly property bool screenFullscreen: Services.HyprBridge.isAnyFullscreen(anchor.anchorName)
-        exclusiveZone: anchor.screenFullscreen ? -1 : 0
+        exclusiveZone: -1
+        margins.top: anchor.screenFullscreen ? 0 : Services.Theme.barHeight
         color: Services.Theme.transparent
         WlrLayershell.namespace: "qs-popup-anchor"
         WlrLayershell.layer: WlrLayer.Overlay

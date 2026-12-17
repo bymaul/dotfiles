@@ -27,7 +27,9 @@ PanelWindow {
     readonly property bool screenFullscreen: Services.HyprBridge.isAnyFullscreen(bar.mainName)
 
     function currentPopupAnchor(): var {
-        return Services.HyprBridge.anchorForScreen(bar.focusedName) ?? bar;
+        return Services.HyprBridge.anchorForScreen(bar.focusedName)
+            ?? Services.HyprBridge.anchorForScreen(bar.mainName)
+            ?? bar;
     }
     function syncPerfSuspend(): void {
         const req = bar.sessionLock ? bar.sessionLock.locked === true : false;
