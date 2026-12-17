@@ -11,6 +11,7 @@ Global instructions. Applies to every session and project unless explicitly over
 ## Safety
 
 - Never commit, push, merge, or open a PR unless I've said to. Saying so up front counts.
+- When asked to commit or open a PR, always follow the repository's conventions for commit messages, PR titles, and descriptions.
 - Never hard delete (`rm`, `rmdir`, `find -delete`). Use `trash <path>`.
 - Ask before anything destructive, irreversible or externally visible: discarding work, rewriting history, writes to external APIs. Show the exact command and wait for my go-ahead.
 - Don't rename, move or delete files unless asked or clearly required. Say when you do.
