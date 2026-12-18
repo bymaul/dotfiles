@@ -42,6 +42,10 @@ Scope {
     property int stillAttempts: 0
     property int captureSeq: 0
     property int stillGeneration: 0
+    property bool probeActive: false
+    property bool probeWaiting: false
+    property int probeSeq: 0
+    property int probeToken: 0
     readonly property bool pickerActive: picker.visible || chooser.visible
     readonly property bool pickerCovered: (picker.visible && picker.stillReady) || chooser.visible
     function stamp(): string {
@@ -66,9 +70,29 @@ Scope {
         root.busyAction = false;
     }
     Component.onCompleted: mkdir.running = true
+    function cancelFlow(): void {
+        restartTimer.stop();
+        probeStartTimer.stop();
+        captureTimeout.stop();
+        stillRetry.stop();
+        winTimeout.stop();
+        root.probeWaiting = false;
+        root.probeToken = 0;
+        root.winResolved = true;
+        if (root.probeActive && winProbe.running)
+            winProbe.running = false;
+        root.stillGeneration += 1;
+        captureView.captureSource = null;
+        captureWin.visible = false;
+        if (picker.visible)
+            picker.close();
+        if (chooser.visible)
+            chooser.close();
+        root.pendingMode = "";
+        root.snapScreen = null;
+        root.cleanupTmp();
+    }
     function capture(mode: string): void {
-        if (captureWin.visible || pickerActive || winProbe.running)
-            return;
         const m = typeof mode === "string" ? mode : "";
         if (m !== "area" && m !== "window" && m !== "full" && m !== "") {
             console.warn("quickshell: rejecting invalid screenshot mode");
@@ -78,28 +102,62 @@ Scope {
             Services.Notifs.notify({app: "screenshot", summary: "Screenshot unavailable", body: "No private runtime directory", timeout: 5000});
             return;
         }
+        const active = captureWin.visible || pickerActive || root.probeActive || root.probeWaiting || probeStartTimer.running || restartTimer.running;
+        if (active)
+            root.cancelFlow();
         root.pendingMode = m === "" ? "full" : m;
         root.snapScreen = root.targetScreen;
-        if (root.dirsReady)
-            root.startPending();
-        else if (!mkdir.running)
+        if (!root.dirsReady && !mkdir.running)
             mkdir.running = true;
+        if (active)
+            restartTimer.restart();
+        else if (root.dirsReady)
+            root.startPending();
     }
     function startPending(): void {
-        if (winProbe.running)
+        if (root.pendingMode === "")
             return;
         if (root.pendingMode === "window") {
-            root.winResolved = false;
-            winProbe.running = true;
-            winTimeout.restart();
+            if (root.probeActive || root.probeWaiting) {
+                root.probeWaiting = true;
+                return;
+            }
+            root.startWindowProbe();
             return;
         }
         if (root.pendingMode === "full") {
             root.freezeStill();
             return;
         }
-        picker.pickMode = "area";
-        picker.visible = true;
+        if (root.pendingMode === "area") {
+            picker.pickMode = "area";
+            picker.visible = true;
+        }
+    }
+    function startWindowProbe(): void {
+        root.probeActive = true;
+        root.probeWaiting = false;
+        root.winResolved = false;
+        root.probeSeq += 1;
+        root.probeToken = root.probeSeq;
+        winProbe.command = ["sh", "-c", "W=$(hyprctl activewindow -j 2>/dev/null); M=$(hyprctl monitors -j 2>/dev/null); [ -n \"$M\" ] && [ -n \"$W\" ] && O=$(printf \"%s\\\\n%s\" \"$M\" \"$W\" | jq -r -s '.[1] as $w | select($w.address != null and $w.address != \"\") | (.[0] | ([.[] | select(.id == ($w.monitor // -1))][0] // ([.[] | select(.focused == true)][0]))) as $m | select($m != null) | \"\\($m.x) \\($m.y) \\($w.at[0]) \\($w.at[1]) \\($w.size[0]) \\($w.size[1])\"' 2>/dev/null) && [ -n \"$O\" ] && printf \"%s\\\\n%s\\\\n\" \"$1\" \"$O\"", "qs", String(root.probeToken)];
+        winProbe.running = true;
+        winTimeout.restart();
+    }
+    Timer {
+        id: restartTimer
+        interval: 50
+        repeat: false
+        onTriggered: {
+            if (root.pendingMode === "")
+                return;
+            if (!root.dirsReady) {
+                if (!mkdir.running)
+                    mkdir.running = true;
+                return;
+            }
+            root.startPending();
+        }
     }
     function showChooser(file: string): void {
         if (!file || file === "") {
@@ -180,7 +238,7 @@ Scope {
                 return;
             }
             root.dirsReady = true;
-            if (root.pendingMode !== "")
+            if (root.pendingMode !== "" && !restartTimer.running)
                 root.startPending();
         }
     }
@@ -255,37 +313,54 @@ Scope {
     }
     function failWindowProbe(): void {
         winTimeout.stop();
-        if (winProbe.running)
-            winProbe.running = false;
+        root.probeWaiting = false;
+        root.probeToken = 0;
         root.winResolved = true;
+        if (root.probeActive && winProbe.running)
+            winProbe.running = false;
         root.pendingMode = "";
         root.snapScreen = null;
         Services.Notifs.notify({app: "screenshot", summary: "Window capture failed", body: "Window info unavailable, aborted", timeout: 3000});
     }
     Process {
         id: winProbe
-        command: ["sh", "-c", "W=$(hyprctl activewindow -j 2>/dev/null); M=$(hyprctl monitors -j 2>/dev/null); [ -n \"$M\" ] && [ -n \"$W\" ] && printf \"%s\\\\n%s\" \"$M\" \"$W\" | jq -r -s '.[1] as $w | select($w.address != null and $w.address != \"\") | (.[0] | ([.[] | select(.id == ($w.monitor // -1))][0] // ([.[] | select(.focused == true)][0]))) as $m | select($m != null) | \"\\($m.x) \\($m.y) \\($w.at[0]) \\($w.at[1]) \\($w.size[0]) \\($w.size[1])\"' 2>/dev/null"]
         stdout: StdioCollector {
             onStreamFinished: {
-                winTimeout.stop();
-                root.winResolved = true;
-                const m = text.trim().match(/(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)/);
-                if (!m) {
-                    Services.Notifs.notify({app: "screenshot", summary: "Window capture failed", body: "Window info unavailable, aborted", timeout: 3000});
-                    root.pendingMode = "";
-                    root.snapScreen = null;
+                if (root.probeToken === 0)
                     return;
-                }
-                const mx = parseInt(m[1]), my = parseInt(m[2]);
-                picker.winRect = Qt.rect(parseInt(m[3]) - mx, parseInt(m[4]) - my, parseInt(m[5]), parseInt(m[6]));
+                const m = text.trim().match(/^(\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)$/);
+                if (!m || parseInt(m[1]) !== root.probeToken)
+                    return;
+                winTimeout.stop();
+                root.probeToken = 0;
+                root.winResolved = true;
+                const mx = parseInt(m[2]), my = parseInt(m[3]);
+                picker.winRect = Qt.rect(parseInt(m[4]) - mx, parseInt(m[5]) - my, parseInt(m[6]), parseInt(m[7]));
                 picker.pickMode = "window";
                 picker.visible = true;
             }
         }
         onExited: exitCode => {
+            root.probeActive = false;
+            if (root.probeWaiting) {
+                root.probeWaiting = false;
+                winTimeout.stop();
+                if (root.pendingMode === "window")
+                    probeStartTimer.restart();
+                return;
+            }
             winTimeout.stop();
-            if (exitCode !== 0 && !root.winResolved)
+            if (!root.winResolved)
                 root.failWindowProbe();
+        }
+    }
+    Timer {
+        id: probeStartTimer
+        interval: 0
+        repeat: false
+        onTriggered: {
+            if (root.pendingMode === "window" && !root.probeActive && !root.probeWaiting)
+                root.startWindowProbe();
         }
     }
     Timer {
@@ -293,10 +368,8 @@ Scope {
         interval: 5000
         repeat: false
         onTriggered: {
-            if (winProbe.running) {
-                winProbe.running = false;
+            if (root.probeActive)
                 root.failWindowProbe();
-            }
         }
     }
     PanelWindow {
@@ -378,6 +451,7 @@ Scope {
                 focusGrab.active = false;
                 stillReady = false;
                 cropArmed = false;
+                cropGrab.stop();
                 cropGeneration += 1;
                 if (cropFile !== "")
                     root.removePath(cropFile);
