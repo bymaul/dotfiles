@@ -26,6 +26,7 @@ BasePopup {
         remove: () => root.deleteSelected()
     }
     Shortcut { sequence: "Shift+D"; enabled: root.visible; onActivated: root.requestWipe() }
+    Shortcut { sequence: "p"; autoRepeat: false; enabled: root.visible && !root.wipeConfirm; onActivated: root.togglePin() }
     Shortcut { sequence: "h"; enabled: root.visible && root.wipeConfirm; onActivated: root.wipeChoice = 0 }
     Shortcut { sequence: "l"; enabled: root.visible && root.wipeConfirm; onActivated: root.wipeChoice = 1 }
     Shortcut { sequence: "Left"; enabled: root.visible && root.wipeConfirm; onActivated: root.wipeChoice = 0 }
@@ -39,6 +40,18 @@ BasePopup {
     property string activeClass: ""
     property bool wipeConfirm: false
     property int wipeChoice: 1
+    readonly property string pinDir: Services.Paths.dataPath("clipboard-pins")
+    property var pins: []
+    property var rawHistory: []
+    property var historyEntries: []
+    property bool pinsReady: false
+    property bool historyStarted: false
+    property bool pinBusy: false
+    property int pinCounter: 0
+    property bool pinsTimedOut: false
+    property bool pinTimedOut: false
+    property bool unpinTimedOut: false
+    property bool dedupeTimedOut: false
     readonly property string runtimeDir: {
         const r = Quickshell.env("XDG_RUNTIME_DIR") ?? "";
         const home = Quickshell.env("HOME") ?? "";
@@ -57,6 +70,51 @@ BasePopup {
     function validAddress(addr: string): bool {
         return PasteUtils.validAddress(addr);
     }
+    function validPinKey(key: string): bool {
+        return /^[0-9]+-[0-9]+$/.test(String(key ?? ""));
+    }
+    function validPinFile(file: string): bool {
+        if (typeof file !== "string" || root.pinDir === "")
+            return false;
+        return file.startsWith(root.pinDir + "/") && file.endsWith(".bin") && !file.includes("\n") && !file.includes("\0");
+    }
+    function parsePreview(rawPreview: string): var {
+        const isImage = rawPreview.startsWith("[[ binary data");
+        const preview = !isImage && rawPreview.length > 500 ? rawPreview.slice(0, 500) : rawPreview;
+        const sizeMatch = isImage ? preview.match(/(\d+(?:\.\d+)?\s*[KMGT]?i?B)/) : null;
+        const fmtMatch = isImage ? preview.match(/(?:binary data\s+(?:\d+(?:\.\d+)?\s*[KMGT]?i?B)\s+)([A-Za-z0-9.+-]+(?:\/[A-Za-z0-9.+-]+)?)/) : null;
+        const dimsMatch = isImage ? preview.match(/(\d+x\d+)/) : null;
+        const size = sizeMatch ? sizeMatch[1] : "";
+        const dims = dimsMatch ? dimsMatch[1] : "";
+        let mime = "image/png";
+        if (fmtMatch) {
+            const fmt = fmtMatch[1].toLowerCase();
+            mime = fmt.indexOf("/") >= 0 ? fmt : "image/" + (fmt === "jpg" ? "jpeg" : fmt);
+        }
+        const bits = [];
+        if (dims !== "")
+            bits.push(dims);
+        if (size !== "")
+            bits.push(size);
+        const label = isImage ? (bits.length > 0 ? bits.join(" · ") : "Image") : "";
+        return {preview: preview, isImage: isImage, mime: mime, label: label, rawPreview: rawPreview};
+    }
+    function historyEntry(line: string): var {
+        const tab = line.indexOf("\t");
+        if (tab <= 0)
+            return null;
+        const id = line.slice(0, tab);
+        if (!root.validId(id))
+            return null;
+        const p = root.parsePreview(line.slice(tab + 1));
+        return {kind: "history", line: line, id: id, preview: p.preview, isImage: p.isImage, mime: p.mime, label: p.label, rawPreview: p.rawPreview, pinned: false};
+    }
+    function pinStateBusy(): bool {
+        return root.pinBusy || pinsProbe.running || listProbe.running || dedupeProbe.running || pinProbe.running || unpinProbe.running;
+    }
+    function pinActionBusy(): bool {
+        return root.pinStateBusy() || deleteProbe.running || root.deleteQueue.length > 0 || wipeProc.running;
+    }
     onVisibleChanged: {
         if (visible && !wasVisible) {
             root.reset();
@@ -64,6 +122,11 @@ BasePopup {
             root.cancelPendingCopy();
             root.entries = [];
             root.thumbs = {};
+            root.pins = [];
+            root.rawHistory = [];
+            root.historyEntries = [];
+            root.pinsReady = false;
+            root.historyStarted = false;
         }
     }
     function cancelPendingCopy(): void {
@@ -81,9 +144,49 @@ BasePopup {
         deleteQueue = [];
         wipeConfirm = false;
         wipeChoice = 1;
+        pins = [];
+        pinsTimedOut = false;
         focusProbe.running = true;
         focusTimeout.restart();
+        root.reloadPins();
+    }
+    function startHistoryLoad(): void {
+        if (!root.visible || root.historyStarted)
+            return;
+        root.historyStarted = true;
         listProbe.running = true;
+    }
+    function parsePins(text: string): void {
+        if (!root.visible || root.pinsTimedOut)
+            return;
+        const out = [];
+        for (const line of text.split("\n")) {
+            if (line.trim() === "")
+                continue;
+            const parts = line.split("\t");
+            if (parts.length < 4)
+                continue;
+            const key = parts[0];
+            const file = parts[1];
+            const hash = parts[2];
+            if (!root.validPinKey(key) || !root.validPinFile(file) || !/^[0-9a-f]{64}$/.test(hash))
+                continue;
+            let meta = null;
+            try {
+                meta = JSON.parse(parts.slice(3).join("\t"));
+            } catch (e) {
+                continue;
+            }
+            if (!meta || typeof meta !== "object" || Array.isArray(meta) || typeof meta.preview !== "string")
+                continue;
+            const p = root.parsePreview(meta.preview);
+            const pinnedAt = typeof meta.pinnedAt === "number" && isFinite(meta.pinnedAt) ? meta.pinnedAt : 0;
+            out.push({kind: "pin", key: key, pinFile: file, hash: hash, pinnedAt: pinnedAt, preview: p.preview, isImage: p.isImage, mime: p.mime, label: p.label, rawPreview: p.rawPreview, pinned: true});
+        }
+        out.sort((a, b) => b.pinnedAt - a.pinnedAt || (a.key < b.key ? 1 : a.key > b.key ? -1 : 0));
+        root.pins = out;
+        root.pinsReady = true;
+        root.startHistoryLoad();
     }
     function parseHistory(text: string): void {
         if (!root.visible)
@@ -96,33 +199,60 @@ BasePopup {
                 continue;
             if (line.length > 65536)
                 continue;
-            const tab = line.indexOf("\t");
-            if (tab <= 0)
-                continue;
-            const id = line.slice(0, tab);
-            if (!root.validId(id))
-                continue;
-            const rawPreview = line.slice(tab + 1);
-            const isImage = rawPreview.startsWith("[[ binary data");
-            const preview = !isImage && rawPreview.length > 500 ? rawPreview.slice(0, 500) : rawPreview;
-            const sizeMatch = isImage ? preview.match(/(\d+(?:\.\d+)?\s*[KMGT]?i?B)/) : null;
-            const fmtMatch = isImage ? preview.match(/(?:binary data\s+(?:\d+(?:\.\d+)?\s*[KMGT]?i?B)\s+)([A-Za-z0-9.+-]+(?:\/[A-Za-z0-9.+-]+)?)/) : null;
-            const dimsMatch = isImage ? preview.match(/(\d+x\d+)/) : null;
-            const size = sizeMatch ? sizeMatch[1] : "";
-            const dims = dimsMatch ? dimsMatch[1] : "";
-            let mime = "image/png";
-            if (fmtMatch) {
-                const fmt = fmtMatch[1].toLowerCase();
-                mime = fmt.indexOf("/") >= 0 ? fmt : "image/" + (fmt === "jpg" ? "jpeg" : fmt);
-            }
-            const bits = [];
-            if (dims !== "")
-                bits.push(dims);
-            if (size !== "")
-                bits.push(size);
-            const label = isImage ? (bits.length > 0 ? bits.join(" · ") : "Image") : "";
-            out.push({line: line, id: id, preview: preview, isImage: isImage, mime: mime, label: label});
+            const entry = root.historyEntry(line);
+            if (entry)
+                out.push(entry);
         }
+        root.rawHistory = out;
+        root.filterHistory();
+    }
+    function filterHistory(): void {
+        if (!root.visible || !root.pinsReady)
+            return;
+        const previews = {};
+        for (const p of root.pins)
+            previews[p.rawPreview] = true;
+        const candidates = root.rawHistory.filter(e => previews[e.rawPreview] === true);
+        if (candidates.length === 0) {
+            root.finishHistory(root.rawHistory);
+            return;
+        }
+        root.dedupeTimedOut = false;
+        dedupeProbe.command = ["timeout", "8", "sh", "-c", 'for line in "$@"; do id=$(printf "%s" "$line" | cut -f1); case "$id" in ""|*[!0-9]*) continue;; esac; h=$(printf "%s\\n" "$line" | cliphist decode 2>/dev/null | sha256sum | cut -d" " -f1); [ -n "$h" ] && printf "%s\\t%s\\n" "$id" "$h"; done', "qs"].concat(candidates.map(e => e.line));
+        dedupeProbe.running = true;
+        dedupeTimeout.restart();
+    }
+    function applyDedupe(text: string): void {
+        if (!root.visible || root.dedupeTimedOut)
+            return;
+        dedupeTimeout.stop();
+        const dup = {};
+        for (const line of text.split("\n")) {
+            if (line.trim() === "")
+                continue;
+            const parts = line.split("\t");
+            if (parts.length < 2)
+                continue;
+            const id = parts[0];
+            const hash = parts[1];
+            if (!root.validId(id) || !/^[0-9a-f]{64}$/.test(hash))
+                continue;
+            const entry = root.rawHistory.find(e => e.id === id);
+            if (entry && root.pins.some(p => p.rawPreview === entry.rawPreview && p.hash === hash))
+                dup[id] = true;
+        }
+        root.finishHistory(root.rawHistory.filter(e => dup[e.id] !== true));
+    }
+    function finishHistory(list: var): void {
+        if (!root.visible)
+            return;
+        root.historyEntries = list;
+        root.mergeEntries();
+    }
+    function mergeEntries(): void {
+        if (!root.visible)
+            return;
+        const out = root.pins.concat(root.historyEntries);
         root.entries = out;
         if (out.length > 0) {
             clipList.currentIndex = Math.min(root.pendingIndex, out.length - 1);
@@ -130,7 +260,57 @@ BasePopup {
         } else {
             clipList.currentIndex = -1;
         }
+        root.pendingIndex = 0;
         root.requestThumbs();
+    }
+    function reloadPins(): void {
+        root.pinsReady = false;
+        root.historyStarted = false;
+        root.rawHistory = [];
+        root.historyEntries = [];
+        root.dedupeTimedOut = false;
+        pinsProbe.running = true;
+        pinsTimeout.restart();
+    }
+    function refreshAll(): void {
+        if (!root.visible)
+            return;
+        root.reloadPins();
+    }
+    function nextPinKey(): string {
+        root.pinCounter = (root.pinCounter + 1) % 1000;
+        return String(Date.now()) + "-" + String(root.pinCounter);
+    }
+    function togglePin(): void {
+        if (root.wipeConfirm || root.pinActionBusy())
+            return;
+        const entry = root.entries[clipList.currentIndex];
+        if (!entry)
+            return;
+        if (entry.kind === "pin")
+            root.unpinEntry(entry);
+        else if (entry.kind === "history")
+            root.pinEntry(entry);
+    }
+    function pinEntry(entry: var): void {
+        if (!entry || entry.kind !== "history" || !root.validId(entry.id) || root.pinDir === "")
+            return;
+        const key = root.nextPinKey();
+        const meta = JSON.stringify({preview: entry.rawPreview, pinnedAt: Date.now()});
+        root.pinBusy = true;
+        root.pendingIndex = 0;
+        pinProbe.command = ["timeout", "8", "sh", "-c", 'umask 077; dir=$1; key=$2; line=$3; meta=$4; mkdir -p "$dir" || exit 1; chmod 700 "$dir" || exit 1; f="$dir/$key.bin"; m="$dir/$key.json"; if ! printf "%s\\n" "$line" | cliphist decode > "$f.tmp"; then rm -f "$f.tmp"; exit 1; fi; mv -f "$f.tmp" "$f" || { rm -f "$f.tmp"; exit 1; }; if ! printf "%s" "$meta" > "$m.tmp"; then rm -f "$f" "$m.tmp"; exit 1; fi; mv -f "$m.tmp" "$m" || { rm -f "$f" "$m.tmp" "$m"; exit 1; }; printf "%s\\n" "$line" | cliphist delete >/dev/null 2>&1 || true', "qs", root.pinDir, key, entry.line, meta];
+        pinProbe.running = true;
+        pinTimeout.restart();
+    }
+    function unpinEntry(entry: var): void {
+        if (!entry || entry.kind !== "pin" || !root.validPinKey(entry.key) || root.pinDir === "")
+            return;
+        root.pinBusy = true;
+        root.pendingIndex = Math.max(0, root.pins.length - 1);
+        unpinProbe.command = ["timeout", "8", "sh", "-c", 'dir=$1; key=$2; f="$dir/$key.bin"; m="$dir/$key.json"; [ -f "$f" ] || exit 1; cliphist store < "$f" || exit 1; rm -f "$f" "$m"; exit 0', "qs", root.pinDir, entry.key];
+        unpinProbe.running = true;
+        unpinTimeout.restart();
     }
     function requestThumbs(): void {
         if (root.thumbDir === "")
@@ -142,7 +322,7 @@ BasePopup {
         const lines = [];
         for (let i = 0; i < root.entries.length && lines.length < 10; i++) {
             const e = root.entries[i];
-            if (e && e.isImage && root.validId(e.id) && !root.thumbs[e.id])
+            if (e && e.kind === "history" && e.isImage && root.validId(e.id) && !root.thumbs[e.id])
                 lines.push(e.line);
         }
         if (lines.length === 0)
@@ -190,6 +370,8 @@ BasePopup {
             root.deleteEntry(entry);
     }
     function deleteEntry(entry: var): void {
+        if (!entry || entry.kind === "pin" || root.pinStateBusy())
+            return;
         root.pendingIndex = Math.max(0, clipList.currentIndex);
         root.wipeConfirm = false;
         root.deleteQueue.push(entry.line);
@@ -212,6 +394,8 @@ BasePopup {
         deleteTimeout.restart();
     }
     function requestWipe(): void {
+        if (root.pinActionBusy())
+            return;
         root.wipeConfirm = true;
         root.wipeChoice = 1;
     }
@@ -229,7 +413,7 @@ BasePopup {
         wipeTimeout.restart();
     }
     function copySelection(entry: var): void {
-        if (!entry)
+        if (!entry || root.pinStateBusy())
             return;
         if (copyProbe.running) {
             root.queuedCopy = entry;
@@ -237,10 +421,17 @@ BasePopup {
         }
         root.pendingCopy = entry;
         root.queuedCopy = null;
-        if (entry.isImage)
-            copyProbe.command = ["sh", "-c", 'printf "%s\\n" "$1" | cliphist decode | wl-copy -t "$2"', "qs", entry.line, entry.mime && entry.mime !== "" ? entry.mime : "image/png"];
-        else
+        const mime = entry.mime || "image/png";
+        if (entry.kind === "pin") {
+            if (entry.isImage)
+                copyProbe.command = ["sh", "-c", 'wl-copy -t "$2" < "$1"', "qs", entry.pinFile, mime];
+            else
+                copyProbe.command = ["sh", "-c", 'wl-copy < "$1"', "qs", entry.pinFile];
+        } else if (entry.isImage) {
+            copyProbe.command = ["sh", "-c", 'printf "%s\\n" "$1" | cliphist decode | wl-copy -t "$2"', "qs", entry.line, mime];
+        } else {
             copyProbe.command = ["sh", "-c", 'printf "%s\\n" "$1" | cliphist decode | wl-copy', "qs", entry.line];
+        }
         copyProbe.running = true;
         copyTimeout.restart();
     }
@@ -256,6 +447,132 @@ BasePopup {
                 root.copyTimedOut = true;
                 copyProbe.running = false;
             }
+        }
+    }
+    Process {
+        id: pinsProbe
+        command: ["timeout", "8", "sh", "-c", 'dir="$1"; [ -d "$dir" ] || exit 0; for m in "$dir"/*.json; do [ -f "$m" ] || continue; k=${m##*/}; k=${k%.json}; b="$dir/$k.bin"; [ -f "$b" ] || continue; h=$(sha256sum "$b" | cut -d" " -f1); [ -n "$h" ] || continue; meta=$(cat "$m" 2>/dev/null) || continue; printf "%s\\t%s\\t%s\\t%s\\n" "$k" "$b" "$h" "$meta"; done', "qs", root.pinDir]
+        stdout: StdioCollector {
+            onStreamFinished: root.parsePins(text)
+        }
+        onExited: exitCode => {
+            pinsTimeout.stop();
+            if (root.pinsTimedOut) {
+                root.pinsTimedOut = false;
+                return;
+            }
+            if (!root.visible)
+                return;
+            if (!root.pinsReady) {
+                root.pins = [];
+                root.pinsReady = true;
+            }
+            root.startHistoryLoad();
+        }
+    }
+    Timer {
+        id: pinsTimeout
+        interval: 8000
+        repeat: false
+        onTriggered: {
+            if (!pinsProbe.running)
+                return;
+            root.pinsTimedOut = true;
+            pinsProbe.running = false;
+            if (root.visible) {
+                root.pins = [];
+                root.pinsReady = true;
+                root.startHistoryLoad();
+            }
+        }
+    }
+    Process {
+        id: pinProbe
+        onExited: exitCode => {
+            pinTimeout.stop();
+            if (root.pinTimedOut) {
+                root.pinTimedOut = false;
+                return;
+            }
+            root.pinBusy = false;
+            if (exitCode !== 0)
+                Services.Notifs.notify({app: "clipboard", summary: "Pin failed", body: "cliphist decode failed", timeout: 5000});
+            if (root.visible)
+                root.refreshAll();
+        }
+    }
+    Timer {
+        id: pinTimeout
+        interval: 10000
+        repeat: false
+        onTriggered: {
+            if (!pinProbe.running)
+                return;
+            root.pinTimedOut = true;
+            pinProbe.running = false;
+            root.pinBusy = false;
+            Services.Notifs.notify({app: "clipboard", summary: "Pin timed out", body: "cliphist decode hung", timeout: 5000});
+            if (root.visible)
+                root.refreshAll();
+        }
+    }
+    Process {
+        id: unpinProbe
+        onExited: exitCode => {
+            unpinTimeout.stop();
+            if (root.unpinTimedOut) {
+                root.unpinTimedOut = false;
+                return;
+            }
+            root.pinBusy = false;
+            if (exitCode !== 0) {
+                root.pendingIndex = 0;
+                Services.Notifs.notify({app: "clipboard", summary: "Unpin failed", body: "cliphist store failed", timeout: 5000});
+            }
+            if (root.visible)
+                root.refreshAll();
+        }
+    }
+    Timer {
+        id: unpinTimeout
+        interval: 10000
+        repeat: false
+        onTriggered: {
+            if (!unpinProbe.running)
+                return;
+            root.unpinTimedOut = true;
+            unpinProbe.running = false;
+            root.pinBusy = false;
+            root.pendingIndex = 0;
+            Services.Notifs.notify({app: "clipboard", summary: "Unpin timed out", body: "cliphist store hung", timeout: 5000});
+            if (root.visible)
+                root.refreshAll();
+        }
+    }
+    Process {
+        id: dedupeProbe
+        stdout: StdioCollector {
+            onStreamFinished: root.applyDedupe(text)
+        }
+        onExited: {
+            dedupeTimeout.stop();
+            if (root.dedupeTimedOut) {
+                root.dedupeTimedOut = false;
+                return;
+            }
+        }
+    }
+    Timer {
+        id: dedupeTimeout
+        interval: 8000
+        repeat: false
+        onTriggered: {
+            if (!dedupeProbe.running)
+                return;
+            root.dedupeTimedOut = true;
+            dedupeProbe.running = false;
+            if (root.visible)
+                root.finishHistory(root.rawHistory);
         }
     }
     Process {
@@ -473,7 +790,7 @@ BasePopup {
                         bottomMargin: 6
                     }
                     width: 144
-                    readonly property string thumbSource: modelData.isImage && root.thumbs[modelData.id] ? "file://" + root.thumbs[modelData.id] : ""
+                    readonly property string thumbSource: !modelData.isImage ? "" : modelData.kind === "pin" ? "file://" + modelData.pinFile : root.thumbs[modelData.id] ? "file://" + root.thumbs[modelData.id] : ""
                     source: thumbSource
                     visible: modelData.isImage && thumbSource !== ""
                     asynchronous: true
@@ -514,6 +831,7 @@ BasePopup {
                 }
                 MouseArea {
                     id: deleteArea
+                    visible: !modelData.pinned
                     anchors {
                         top: parent.top
                         bottom: parent.bottom
@@ -530,6 +848,18 @@ BasePopup {
                         font.family: Services.Theme.font
                         font.pixelSize: Services.Theme.px12
                     }
+                }
+                Text {
+                    visible: modelData.pinned
+                    anchors {
+                        right: parent.right
+                        rightMargin: 12
+                        verticalCenter: parent.verticalCenter
+                    }
+                    text: "󰐃"
+                    color: row.selected ? Services.Theme.accentFg : Services.Theme.accent
+                    font.family: Services.Theme.font
+                    font.pixelSize: Services.Theme.px12
                 }
             }
         }
@@ -566,7 +896,7 @@ BasePopup {
         }
         HintText {
             id: hint
-            text: "d delete · D wipe"
+            text: "d delete · p pin · D wipe"
         }
     }
 }
