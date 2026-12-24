@@ -8,10 +8,10 @@ Item {
     required property var bar
     required property var clock
 
-    readonly property alias controlPanel: controlPanelPopup
-
     property string pendingOpen: ""
+    property string pendingPickerTab: ""
     property var pendingReturnTo: null
+    property string pendingOpenFocus: ""
     property var coveredPopups: []
     readonly property var screenshotTool: root.bar?.screenshotTool ?? null
     readonly property bool pickerActive: (root.screenshotTool?.pickerActive) === true
@@ -60,14 +60,8 @@ Item {
 
     readonly property var popupDefs: [
         {name: "control", item: controlPanelPopup, right: true},
-        {name: "wifi", item: wifiPopup, right: true},
-        {name: "bluetooth", item: bluetoothPopup, right: true},
-        {name: "audio", item: audioPopup, right: true},
-        {name: "power", item: powerPopup, right: true},
-        {name: "settings", loader: settingsLoader, right: true},
         {name: "launcher", loader: launcherLoader, right: false},
-        {name: "clipboard", loader: clipboardLoader, right: false},
-        {name: "emoji", loader: emojiLoader, right: false}
+        {name: "picker", loader: pickerLoader, right: false}
     ]
 
     function defFor(name: string): var {
@@ -105,7 +99,7 @@ Item {
         let bottom = 0;
         for (const p of root.rightPopups) {
             if (p && p.visible && p.height > 0)
-                bottom = Math.max(bottom, top + (p.extraTop ?? 0) + p.height);
+                bottom = Math.max(bottom, top + p.height);
         }
         return bottom;
     }
@@ -129,6 +123,14 @@ Item {
             def.loader.active = true;
         return root.itemFor(def);
     }
+    function applyPendingPickerTab(target): void {
+        const pickerTab = root.pendingPickerTab;
+        if (pickerTab === "")
+            return;
+        root.pendingPickerTab = "";
+        if (typeof target.setOpenTab === "function")
+            target.setOpenTab(pickerTab);
+    }
     function flushPending(): void {
         if (root.pendingOpen === "")
             return;
@@ -137,13 +139,18 @@ Item {
         const target = root.popupByName(root.pendingOpen);
         if (!target) {
             root.pendingOpen = "";
+            root.pendingPickerTab = "";
             root.pendingReturnTo = null;
+            root.pendingOpenFocus = "";
             return;
         }
         const back = root.pendingReturnTo;
+        const focus = root.pendingOpenFocus;
         root.pendingOpen = "";
         root.pendingReturnTo = null;
-        root.openExclusive(target, back);
+        root.pendingOpenFocus = "";
+        root.applyPendingPickerTab(target);
+        root.showExclusive(target, back, focus);
     }
     function closePopups(): void {
         for (const p of root.exclusivePopups) {
@@ -159,45 +166,65 @@ Item {
     function closeForPicker(name: string, returnTo = null): void {
         const current = root.popupByName(name);
         if (current && current.visible)
-            root.openExclusive(current, returnTo);
+            root.showExclusive(current, returnTo);
     }
-    function togglePopup(name: string): void {
+    function isControlPage(name: string): bool {
+        return name === "wifi" || name === "bluetooth" || name === "audio" || name === "settings" || name === "power";
+    }
+    function isPickerTab(name: string): bool {
+        return name === "clipboard" || name === "emoji";
+    }
+    function showPopup(name: string, returnTo = null, focus = ""): void {
+        if (root.isControlPage(name)) {
+            if (controlPanelPopup.visible && !root.pickerActive) {
+                if (controlPanelPopup.page === name)
+                    controlPanelPopup.close();
+                else
+                    controlPanelPopup.openPage(name, "", name, true);
+                return;
+            }
+            controlPanelPopup.setOpenPage(name);
+            root.showPopup("control", returnTo, focus);
+            return;
+        }
+        if (root.isPickerTab(name)) {
+            const current = root.popupByName("picker");
+            if (root.pickerActive) {
+                root.closeForPicker("picker", returnTo);
+                return;
+            }
+            if (current && current.visible) {
+                if (current.activeTabName === name)
+                    current.close();
+                else
+                    current.openTab(name);
+                return;
+            }
+            root.pendingPickerTab = name;
+            root.showPopup("picker", returnTo, focus);
+            return;
+        }
         if (root.pickerActive) {
-            root.closeForPicker(name);
+            root.closeForPicker(name, returnTo);
             return;
         }
         const target = root.ensurePopup(name);
         if (target) {
             root.pendingOpen = "";
             root.pendingReturnTo = null;
-            root.openExclusive(target);
+            root.pendingOpenFocus = "";
+            root.applyPendingPickerTab(target);
+            root.showExclusive(target, returnTo, focus);
         } else {
             root.pendingOpen = name;
-            root.pendingReturnTo = null;
+            root.pendingReturnTo = returnTo;
+            root.pendingOpenFocus = focus;
         }
     }
-    function openFromPanel(name: string): void {
-        if (root.pickerActive) {
-            root.closeForPicker(name, controlPanelPopup);
-            return;
-        }
-        const target = root.ensurePopup(name);
-        if (target) {
-            root.pendingOpen = "";
-            root.pendingReturnTo = null;
-            root.openExclusive(target, controlPanelPopup);
-        } else {
-            root.pendingOpen = name;
-            root.pendingReturnTo = controlPanelPopup;
-        }
+    function togglePopup(name: string, focus = ""): void {
+        root.showPopup(name, null, focus);
     }
-    function openAudio(input: bool): void {
-        const target = root.ensurePopup("audio");
-        if (target)
-            target.focusInput = input === true;
-        root.openFromPanel("audio");
-    }
-    function openExclusive(target, returnTo = null): void {
+    function showExclusive(target, returnTo = null, focus = ""): void {
         if (!target)
             return;
         const open = !target.visible;
@@ -211,9 +238,18 @@ Item {
                 target.anchor.window = root.bar.currentPopupAnchor();
         }
         target.returnTo = open ? returnTo : null;
+        if (open && focus !== "" && typeof target.setOpenFocus === "function")
+            target.setOpenFocus(focus);
         target.visible = open;
         if (open && target.useGrab !== false && typeof target.regrab === "function")
             target.regrab();
+    }
+    function recoverFocus(): void {
+        for (const p of root.exclusivePopups) {
+            if (!p || !p.visible || typeof p.recoverFocus !== "function")
+                continue;
+            p.recoverFocus();
+        }
     }
     function followPopupAnchor(anchor): void {
         if (!anchor)
@@ -236,31 +272,6 @@ Item {
         bar: root.bar
         clock: root.clock
     }
-    WifiPopup {
-        id: wifiPopup
-        bar: root.bar
-    }
-    BluetoothPopup {
-        id: bluetoothPopup
-        bar: root.bar
-    }
-    AudioPopup {
-        id: audioPopup
-        bar: root.bar
-    }
-    PowerPopup {
-        id: powerPopup
-        bar: root.bar
-    }
-    LazyLoader {
-        id: settingsLoader
-        component: Component {
-            SettingsPopup {
-                bar: root.bar
-            }
-        }
-        onItemChanged: root.flushPending()
-    }
     LazyLoader {
         id: launcherLoader
         component: Component {
@@ -271,18 +282,9 @@ Item {
         onItemChanged: root.flushPending()
     }
     LazyLoader {
-        id: clipboardLoader
+        id: pickerLoader
         component: Component {
-            ClipboardPopup {
-                bar: root.bar
-            }
-        }
-        onItemChanged: root.flushPending()
-    }
-    LazyLoader {
-        id: emojiLoader
-        component: Component {
-            EmojiPopup {
+            PickerPopup {
                 bar: root.bar
             }
         }

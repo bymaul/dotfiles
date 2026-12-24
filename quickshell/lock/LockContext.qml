@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../components"
 import "../services/SettingsUtil.js" as U
 import Quickshell.Services.Pam
 Scope {
@@ -56,7 +57,7 @@ Scope {
     function refreshFaillock(): void {
         if (root.loginUser === "" || failProbe.running)
             return;
-        failProbe.running = true;
+        failProbe.start();
     }
     readonly property string statusText: {
         if (root.faillockLocked && root.faillockInfo !== "")
@@ -236,27 +237,14 @@ Scope {
         running: root.lockShown && root.loginUser !== "" && (root.faillockLocked || root.faillockInfo !== "")
         onTriggered: root.refreshFaillock()
     }
-    Process {
+    TimedProcess {
         id: failProbe
+        timeoutMs: 5000
         command: ["sh", "-c", 'grep -v "^[[:space:]]*#" /etc/security/faillock.conf 2>/dev/null; printf "\\n---TALLY---\\n"; command -v faillock >/dev/null 2>&1 && faillock --user "$1" 2>/dev/null || echo NOFAILLOCK', "qs", root.loginUser]
         stdout: StdioCollector {
             onStreamFinished: root.parseFaillock(text)
         }
-        onRunningChanged: {
-            if (failProbe.running)
-                failProbeTimeout.restart();
-            else
-                failProbeTimeout.stop();
-        }
-    }
-    Timer {
-        id: failProbeTimeout
-        interval: 5000
-        repeat: false
-        onTriggered: {
-            if (!failProbe.running)
-                return;
-            failProbe.running = false;
+        onTimeout: {
             root.faillockInfo = "";
             console.warn("quickshell: faillock probe timed out");
         }

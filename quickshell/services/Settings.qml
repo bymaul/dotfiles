@@ -57,6 +57,7 @@ Singleton {
 
     readonly property string settingsFile: Paths.dataPath("settings.json")
     readonly property string hypridleFile: Paths.hyprPath("hypridle.conf")
+    readonly property string powerLogindHelper: decodeURIComponent(String(Qt.resolvedUrl("../scripts/power-logind")).replace(/^file:\/\//, ""))
 
     function snapshot(): var {
         return {
@@ -93,9 +94,9 @@ Singleton {
         settings.suspendTimeout = Math.round(U.num(obj.suspendTimeout, 1800, 0, 7200));
         settings.lowBatteryPct = Math.round(U.num(obj.lowBatteryPct, 20, 5, 50));
         settings.criticalBatteryPct = Math.min(Math.round(U.num(obj.criticalBatteryPct, 10, 3, 30)), settings.lowBatteryPct);
-        settings.criticalBatteryAction = U.pickOpt(obj.criticalBatteryAction, "notify", ["suspend", "hibernate", "poweroff", "lock", "notify"]);
-        settings.lidCloseAction = U.pickOpt(obj.lidCloseAction, "suspend", ["suspend", "lock", "ignore"]);
-        settings.powerProfileOnBattery = U.pickOpt(obj.powerProfileOnBattery, "keep", ["keep", "powersaver", "balanced", "performance"]);
+        settings.criticalBatteryAction = U.pickOpt(obj.criticalBatteryAction, "notify", U.criticalActions());
+        settings.lidCloseAction = U.pickOpt(obj.lidCloseAction, "suspend", U.lidOptions());
+        settings.powerProfileOnBattery = U.pickOpt(obj.powerProfileOnBattery, "keep", U.profileOptions());
         settings.colorscheme = U.pickStr(obj.colorscheme, "vague");
         Monitors.applyLoaded(obj);
         settings.enforceIdleOrder();
@@ -150,6 +151,11 @@ Singleton {
         settings.scheduleSave();
     }
 
+    function applyIdleChange(): void {
+        settings.enforceIdleOrder();
+        settings.writeIdleConf();
+        settings.scheduleSave();
+    }
     function setDimTimeout(v: real): void {
         settings.dimTimeout = Math.round(Math.max(0, Math.min(600, v)));
         settings.writeIdleConf();
@@ -157,21 +163,15 @@ Singleton {
     }
     function setLockTimeout(v: real): void {
         settings.lockTimeout = Math.round(Math.max(0, Math.min(3600, v)));
-        settings.enforceIdleOrder();
-        settings.writeIdleConf();
-        settings.scheduleSave();
+        settings.applyIdleChange();
     }
     function setScreenOffTimeout(v: real): void {
         settings.screenOffTimeout = Math.round(Math.max(0, Math.min(3600, v)));
-        settings.enforceIdleOrder();
-        settings.writeIdleConf();
-        settings.scheduleSave();
+        settings.applyIdleChange();
     }
     function setSuspendTimeout(v: real): void {
         settings.suspendTimeout = Math.round(Math.max(0, Math.min(7200, v)));
-        settings.enforceIdleOrder();
-        settings.writeIdleConf();
-        settings.scheduleSave();
+        settings.applyIdleChange();
     }
     function enforceIdleOrder(): void {
         if (settings.lockTimeout > 0) {
@@ -194,7 +194,7 @@ Singleton {
         settings.scheduleSave();
     }
     function setLidCloseAction(v: string): void {
-        if (!["suspend", "lock", "ignore"].includes(v))
+        if (!U.lidOptions().includes(v))
             return;
         if (settings.lidCloseAction === v)
             return;
@@ -206,13 +206,13 @@ Singleton {
         Notifs.notify({app: "settings", summary: "Lid close → " + v, body: "Click to install into logind (needs root). Applies immediately.", syncId: "lid-apply", timeout: 15000, actions: [{identifier: "default", text: "Apply", invoke: () => settings.applyLidSwitch(v)}]});
     }
     function applyLidSwitch(v: string): void {
-        if (!["suspend", "lock", "ignore"].includes(v))
+        if (!U.lidOptions().includes(v))
             return;
-        lidApply.command = ["timeout", "60", "sh", "-c", 'for c in "$HOME/.local/bin/qs-power-logind" "$HOME/dotfiles/bin/qs-power-logind"; do [ -x "$c" ] && exec pkexec "$c" --install "$1"; done; exit 99', "qs", v];
+        lidApply.command = ["timeout", "60", "pkexec", settings.powerLogindHelper, "--install", v];
         lidApply.running = true;
     }
     function setPowerProfileOnBattery(v: string): void {
-        if (!["keep", "powersaver", "balanced", "performance"].includes(v))
+        if (!U.profileOptions().includes(v))
             return;
         settings.powerProfileOnBattery = v;
         settings.scheduleSave();
@@ -272,7 +272,7 @@ Singleton {
         if (settings.suspendTimeout > 0) {
             L.push("listener {");
             L.push("    timeout = " + settings.suspendTimeout);
-            L.push("    on-timeout = qs-lock-suspend");
+            L.push("    on-timeout = qs-lock --suspend");
             L.push("}");
             L.push("");
         }
@@ -390,7 +390,7 @@ Singleton {
             if (exitCode === 0)
                 Notifs.notify({app: "settings", summary: "Lid action installed", body: "Applied to logind.", syncId: "lid-apply", timeout: 8000});
             else
-                Notifs.notify({app: "settings", summary: "Lid install cancelled/failed", body: "Run qs-power-logind --apply in a terminal.", syncId: "lid-apply", timeout: 8000});
+                Notifs.notify({app: "settings", summary: "Lid install cancelled/failed", body: "Run quickshell/scripts/power-logind --apply in a terminal.", syncId: "lid-apply", timeout: 8000});
         }
     }
     Process {

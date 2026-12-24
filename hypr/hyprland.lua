@@ -34,6 +34,9 @@ hl.config({
 		gaps_in = 3,
 		gaps_out = 5,
 		border_size = 1,
+		resize_on_border = true,
+		extend_border_grab_area = 8,
+		hover_icon_on_border = true,
 		layout = "dwindle",
 	},
 	decoration = {
@@ -167,47 +170,7 @@ hl.bind("XF86AudioPause", hl.dsp.global("qs:media-toggle"), { locked = true })
 hl.bind("XF86AudioPlay", hl.dsp.global("qs:media-toggle"), { locked = true })
 hl.bind("XF86AudioPrev", hl.dsp.global("qs:media-prev"), { locked = true })
 
-hl.window_rule({
-	name = "fix-xwayland-drags",
-	match = {
-		class = "^$",
-		title = "^$",
-		xwayland = true,
-		float = true,
-		fullscreen = false,
-		pin = false,
-	},
-
-	no_focus = true,
-})
-
-hl.window_rule({
-	name = "float-transparency",
-	match = { float = true },
-	opacity = "0.95 override 0.95 override",
-})
-
-hl.window_rule({
-	match = {
-		class = "^Bitwarden$",
-	},
-	no_screen_share = true,
-	float = true,
-	center = true,
-	size = { 1000, 800 },
-	tag = "+floating-window",
-})
-
-hl.window_rule({
-	name = "float-bitwarden-chromium",
-	match = {
-		class = ".*nngceckbapebfimnlniiiahkandclblb.*",
-	},
-	no_screen_share = true,
-	float = true,
-	center = true,
-	tag = "+floating-window",
-})
+dofile((os.getenv("HOME") or "") .. "/.config/hypr/windows.lua")
 
 hl.layer_rule({
 	name = "qs-bar-glass",

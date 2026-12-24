@@ -6,6 +6,7 @@ hypridle
 hyprpolkitagent
 hyprsunset
 quickshell
+qt6ct
 foot
 nemo
 nvim
@@ -18,6 +19,7 @@ fd
 btop
 fastfetch
 pipewire
+xdg-desktop-portal-gtk
 brightnessctl
 upower
 libnotify

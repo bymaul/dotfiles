@@ -26,10 +26,10 @@ Rectangle {
     onSeqChanged: card.refreshSig()
     Component.onCompleted: card.refreshSig()
     width: Services.Theme.osdWidth
-    height: 28
-    color: Services.Theme.bg
+    height: 30
+    color: Services.Theme.surface
     border.width: 1
-    border.color: Services.Theme.dim
+    border.color: Services.Theme.border
     readonly property var valueHint: {
         card.seq;
         return notification.hints ? notification.hints["value"] : undefined;
@@ -112,7 +112,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: 20
             text: card.glyph
-            color: Services.Theme.fg
+            color: Services.Theme.accent
             font.family: Services.Theme.font
             font.pixelSize: Services.Theme.px13
         }

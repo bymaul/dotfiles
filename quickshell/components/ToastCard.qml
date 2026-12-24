@@ -1,12 +1,15 @@
 import QtQuick
 import Quickshell.Services.Notifications
 import "../services" as Services
+
 Rectangle {
     id: card
+    required property var bar
     required property var notification
     property int seq: Services.Notifs.toastSeq
     property string contentSig: ""
     property string cheapSig: ""
+
     function syncHover(): void {
         if (card.hovered)
             expiryTimer.stop();
@@ -35,13 +38,16 @@ Rectangle {
     }
     onSeqChanged: card.refreshSig()
     Component.onCompleted: card.refreshSig()
+
     width: Services.Theme.popupWidth
     height: content.height + 16
-    color: Services.Theme.bg
+    color: card.hovered ? Services.Theme.hoverBg : Services.Theme.surface
     border.width: 1
-    border.color: {
+    border.color: card.danger ? Services.Theme.danger : card.hovered ? Services.Theme.accent : Services.Theme.border
+    readonly property bool danger: {
         card.seq;
-        return card.notification.urgency === NotificationUrgency.Critical || (card.notification.appName === "volume" && card.notification.summary === "Muted") ? Services.Theme.danger : Services.Theme.dim;
+        const n = card.notification;
+        return n?.urgency === NotificationUrgency.Critical || (n?.appName === "volume" && n?.summary === "Muted");
     }
     readonly property var valueHint: {
         card.seq;
@@ -50,8 +56,7 @@ Rectangle {
     readonly property bool hasProgress: valueHint !== undefined && !isNaN(Number(valueHint))
     readonly property string rawIcon: {
         card.seq;
-        const hit = [notification.image, notification.appIcon].find(s => typeof s === "string" && s !== "");
-        return hit ?? "";
+        return Services.Notifs.iconOf(card.notification);
     }
     readonly property var actionList: card.notification && card.notification.actions ? card.notification.actions : []
     readonly property var visibleActions: Services.Notifs.secondaryActionsOf(card.actionList)
@@ -64,20 +69,17 @@ Rectangle {
         return Math.max(0, Services.Notifs.effectiveTimeout(card.notification));
     }
     readonly property bool hovered: cardArea.containsMouse || dismissArea.containsMouse
+
     MouseArea {
         id: cardArea
         anchors.fill: parent
         hoverEnabled: true
-        onContainsMouseChanged: card.syncHover()
         onClicked: mouse => {
             mouse.accepted = true;
-            let ok = false;
-            try {
-                ok = Services.Notifs.activateDefault(card.notification);
-            } catch (_) {
-                ok = false;
-            }
-            Services.Notifs.finishToastAfterAction(card.notification, ok);
+            const internal = card.notification?.qsInternal === true;
+            Services.Notifs.hideToast(card.notification);
+            if (!internal)
+                card.bar.popupManager.togglePopup("control", "notifications");
         }
     }
     Timer {
@@ -99,28 +101,44 @@ Rectangle {
         Row {
             width: parent.width
             spacing: 8
-            NotificationIcon {
-                id: cardIcon
-                rawIcon: card.rawIcon
-                tint: card.notification.urgency === NotificationUrgency.Critical ? Services.Theme.danger : "transparent"
+            Item {
+                id: cardIconSlot
+                anchors.verticalCenter: parent.verticalCenter
+                width: 24
+                height: 24
+                NotificationIcon {
+                    id: cardIcon
+                    rawIcon: card.rawIcon
+                    tint: card.notification.urgency === NotificationUrgency.Critical ? Services.Theme.danger : "transparent"
+                }
+                Text {
+                    anchors.centerIn: parent
+                    visible: !cardIcon.showIcon
+                    text: (Services.Notifs.groupLabel(card.notification) || "?").slice(0, 1).toUpperCase()
+                    color: card.danger ? Services.Theme.danger : Services.Theme.dim
+                    font.family: Services.Theme.font
+                    font.pixelSize: Services.Theme.px11
+                    font.weight: Font.Medium
+                }
             }
             Column {
-                width: parent.width - (cardIcon.showIcon ? cardIcon.width + 8 : 0)
+                width: parent.width - cardIconSlot.width - parent.spacing
                 spacing: 2
                 Row {
                     width: parent.width
-                    height: 20
+                    height: 18
                     spacing: 8
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - timeText.width - dismissSlot.width - parent.spacing * 2
                         text: {
                             card.seq;
-                            return card.notification.summary;
+                            return Services.Notifs.groupLabel(card.notification);
                         }
-                        color: Services.Theme.fg
+                        color: card.danger ? Services.Theme.danger : Services.Theme.dim
                         font.family: Services.Theme.font
-                        font.pixelSize: Services.Theme.px12
+                        font.pixelSize: Services.Theme.px10
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
                     Text {
@@ -140,12 +158,10 @@ Rectangle {
                     Item {
                         id: dismissSlot
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 24
+                        width: 20
                         height: 20
                         Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.verticalCenterOffset: 1
-                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.centerIn: parent
                             text: "󰅖"
                             color: dismissArea.containsMouse ? Services.Theme.fg : Services.Theme.dim
                             font.family: Services.Theme.font
@@ -164,6 +180,17 @@ Rectangle {
                     }
                 }
                 Text {
+                    width: parent.width
+                    text: {
+                        card.seq;
+                        return card.notification.summary;
+                    }
+                    color: Services.Theme.fg
+                    font.family: Services.Theme.font
+                    font.pixelSize: Services.Theme.px12
+                    elide: Text.ElideRight
+                }
+                Text {
                     id: bodyText
                     width: parent.width
                     visible: text !== ""
@@ -179,25 +206,25 @@ Rectangle {
                     maximumLineCount: Services.Theme.toastBodyMaxLines
                     elide: Text.ElideRight
                 }
-            }
-        }
-        ProgressBar {
-            width: parent.width
-            height: 3
-            visible: card.hasProgress
-            fraction: Number(card.valueHint) / 100
-        }
-        ActionPills {
-            width: parent.width
-            actions: card.visibleActions
-            onPicked: action => {
-                let ok = false;
-                try {
-                    ok = Services.Notifs.activateAction(card.notification, action);
-                } catch (_) {
-                    ok = false;
+                ProgressBar {
+                    width: parent.width
+                    height: 3
+                    visible: card.hasProgress
+                    fraction: Number(card.valueHint) / 100
                 }
-                Services.Notifs.finishToastAfterAction(card.notification, ok);
+                ActionPills {
+                    width: parent.width
+                    actions: card.visibleActions
+                    onPicked: action => {
+                        let ok = false;
+                        try {
+                            ok = Services.Notifs.activateAction(card.notification, action);
+                        } catch (_) {
+                            ok = false;
+                        }
+                        Services.Notifs.finishToastAfterAction(card.notification, ok);
+                    }
+                }
             }
         }
     }

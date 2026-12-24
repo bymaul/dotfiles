@@ -99,7 +99,7 @@ Scope {
             return;
         }
         if (root.shotDir === "" || root.runtimeDir === "") {
-            Services.Notifs.notify({app: "screenshot", summary: "Screenshot unavailable", body: "No private runtime directory", timeout: 5000});
+            root.notify("Screenshot unavailable", "No private runtime directory");
             return;
         }
         const active = captureWin.visible || pickerActive || root.probeActive || root.probeWaiting || probeStartTimer.running || restartTimer.running;
@@ -161,7 +161,7 @@ Scope {
     }
     function showChooser(file: string): void {
         if (!file || file === "") {
-            Services.Notifs.notify({app: "screenshot", summary: "Capture failed", body: "Empty frame", timeout: 5000});
+            root.notify("Capture failed", "Empty frame");
             return;
         }
         if (root.shotTmp !== "" && root.shotTmp !== file)
@@ -172,9 +172,12 @@ Scope {
         root.busyAction = false;
         chooser.visible = true;
     }
+    function notify(summary: string, body: string): void {
+        Services.Notifs.notify({app: "screenshot", summary: summary, body: body, timeout: 5000});
+    }
     function failCapture(body: string): void {
         captureTimeout.stop();
-        Services.Notifs.notify({app: "screenshot", summary: "Capture failed", body: body, timeout: 5000});
+        root.notify("Capture failed", body);
         root.pendingMode = "";
         root.snapScreen = null;
         captureView.captureSource = null;
@@ -234,7 +237,7 @@ Scope {
         command: ["timeout", "10", "sh", "-c", 'mkdir -p "$1"; chmod 700 "$1"; find "$1" -maxdepth 1 -type f -name "qs-screenshot-*" -mmin +1 -delete 2>/dev/null; mkdir -p "$2"', "qs", root.runtimeDir, root.shotDir]
         onExited: exitCode => {
             if (exitCode !== 0) {
-                Services.Notifs.notify({app: "screenshot", summary: "Screenshot folder unavailable", body: root.shotDir, timeout: 5000});
+                root.notify("Screenshot folder unavailable", root.shotDir);
                 return;
             }
             root.dirsReady = true;
@@ -257,7 +260,7 @@ Scope {
         id: saveProc
         onExited: exitCode => {
             if (exitCode !== 0) {
-                Services.Notifs.notify({app: "screenshot", summary: "Screenshot save failed", body: root.shotDir, timeout: 5000});
+                root.notify("Screenshot save failed", root.shotDir);
                 root.finishAction();
                 return;
             }
@@ -287,13 +290,13 @@ Scope {
             root.copySource = "";
             if (kind === "both") {
                 if (exitCode !== 0) {
-                    Services.Notifs.notify({app: "screenshot", summary: "Clipboard copy failed", body: "wl-copy failed, file kept", timeout: 5000});
+                    root.notify("Clipboard copy failed", "wl-copy failed, file kept");
                     root.notifySaved(root.saveFile, false);
                 } else {
                     root.notifySaved(root.saveFile, true);
                 }
             } else if (exitCode !== 0) {
-                Services.Notifs.notify({app: "screenshot", summary: "Clipboard copy failed", body: "wl-copy failed", timeout: 5000});
+                root.notify("Clipboard copy failed", "wl-copy failed");
             } else {
                 Services.Notifs.notify({app: "screenshot", summary: "Copied to clipboard", body: "Screenshot", timeout: 2000});
             }
@@ -502,7 +505,7 @@ Scope {
                 picker.doCrop();
             else if (cropImg.status === Image.Error) {
                 picker.close();
-                Services.Notifs.notify({app: "screenshot", summary: "Capture failed", body: "Crop image unavailable", timeout: 5000});
+                root.notify("Capture failed", "Crop image unavailable");
             } else {
                 cropGrab.restart();
             }
@@ -528,7 +531,7 @@ Scope {
                     if (file !== "")
                         root.removePath(file);
                     picker.close();
-                    Services.Notifs.notify({app: "screenshot", summary: "Capture failed", body: "Empty frame", timeout: 5000});
+                    root.notify("Capture failed", "Empty frame");
                     return;
                 }
                 root.showChooser(file);
@@ -643,7 +646,7 @@ Scope {
                         picker.cropArmed = false;
                         cropGrab.stop();
                         picker.close();
-                        Services.Notifs.notify({app: "screenshot", summary: "Capture failed", body: "Crop image unavailable", timeout: 5000});
+                        root.notify("Capture failed", "Crop image unavailable");
                     }
                 }
             }
@@ -657,7 +660,7 @@ Scope {
                     return;
                 picker.cropArmed = false;
                 picker.close();
-                Services.Notifs.notify({app: "screenshot", summary: "Capture timed out", body: "Crop image did not load", timeout: 5000});
+                root.notify("Capture timed out", "Crop image did not load");
             }
         }
         Text {
@@ -667,7 +670,7 @@ Scope {
                 bottomMargin: 24
             }
             visible: picker.stillReady && !picker.selecting && picker.pickMode === "area"
-            text: "drag to select · esc cancels"
+            text: "drag to select · Esc cancels"
             color: Services.Theme.dim
             font.family: Services.Theme.font
             font.pixelSize: Services.Theme.px12
@@ -822,7 +825,7 @@ Scope {
                 }
                 Text {
                     width: parent.width
-                    text: "C copy · S save · B save+copy · esc discard"
+                    text: "c copy · s save · b save+copy · Esc discard"
                     color: Services.Theme.dim
                     font.family: Services.Theme.font
                     font.pixelSize: Services.Theme.px10
@@ -831,7 +834,7 @@ Scope {
             }
         }
         Shortcut {
-            sequence: "C"
+            sequences: ["C", "Return"]
             enabled: chooser.visible
             onActivated: chooser.choose("copy")
         }
@@ -844,11 +847,6 @@ Scope {
             sequence: "B"
             enabled: chooser.visible
             onActivated: chooser.choose("both")
-        }
-        Shortcut {
-            sequence: "Return"
-            enabled: chooser.visible
-            onActivated: chooser.choose("copy")
         }
         Shortcut {
             sequence: "Escape"

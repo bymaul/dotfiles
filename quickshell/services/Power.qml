@@ -4,11 +4,12 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
 import Quickshell.Services.Notifications
+import "SettingsUtil.js" as U
 Singleton {
     id: power
 
-    readonly property var lidOptions: ["suspend", "lock", "ignore"]
-    readonly property var profileOptions: ["keep", "powersaver", "balanced", "performance"]
+    readonly property var lidOptions: U.lidOptions()
+    readonly property var profileOptions: U.profileOptions()
 
     property var battery: (UPower.devices?.values ?? []).find(device => device && device.isLaptopBattery) ?? null
     readonly property bool hasBattery: power.battery != null
@@ -231,7 +232,7 @@ Singleton {
         if (power.pct > crit)
             return;
         const action = Settings.criticalBatteryAction;
-        if (!["notify", "lock", "suspend", "hibernate", "poweroff"].includes(action))
+        if (!U.criticalActions().includes(action))
             return;
         power.actionFired = true;
         if (action === "notify")
@@ -336,6 +337,7 @@ Singleton {
     property bool profilesAvailable: false
     property string acProfile: ""
     readonly property bool hasPerformanceProfile: PowerProfiles.hasPerformanceProfile
+    readonly property var cycleProfiles: U.profileOrder(power.hasPerformanceProfile)
     readonly property string profileName: {
         if (!power.profilesAvailable)
             return "";
@@ -357,20 +359,11 @@ Singleton {
         PowerProfiles.profile = name === "performance" ? PowerProfile.Performance : name === "powersaver" ? PowerProfile.PowerSaver : PowerProfile.Balanced;
     }
     function cycleProfile(): void {
-        const order = ["balanced", "powersaver", "performance"];
-        let i = order.indexOf(power.profileName);
-        for (let n = 0; n < order.length; n++) {
-            i = (i + 1) % order.length;
-            if (order[i] !== "performance" || PowerProfiles.hasPerformanceProfile) {
-                power.setProfileByName(order[i], false);
-                return;
-            }
-        }
-    }
-    function cycleAutoProfile(): void {
-        const opts = power.profileOptions;
-        const i = opts.indexOf(Settings.powerProfileOnBattery);
-        Settings.setPowerProfileOnBattery(opts[(i + 1 + opts.length) % opts.length]);
+        const order = power.cycleProfiles;
+        if (order.length === 0)
+            return;
+        const i = order.indexOf(power.profileName);
+        power.setProfileByName(order[(i + 1) % order.length], false);
     }
     function applyAutoProfile(): void {
         if (!power.profilesAvailable)

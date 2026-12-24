@@ -32,31 +32,10 @@ Singleton {
         const props = node.properties ?? {};
         return media.cleanLabel(props["application.name"] || node.description || node.name || "Unknown application");
     }
-    function streamSubtitle(node): string {
-        if (!node)
-            return "";
-        const app = media.cleanLabel((node.properties ?? {})["application.name"] ?? "");
-        if (app === "")
-            return "";
-        const duplicates = (media.playbackStreams ?? []).filter(n => n && n !== node && media.cleanLabel((n.properties ?? {})["application.name"] ?? "") === app);
-        if (duplicates.length === 0)
-            return "";
-        return media.cleanLabel((node.properties ?? {})["media.name"] ?? "");
-    }
-    function streamIcon(node): string {
-        if (!node)
-            return "";
-        return String((node.properties ?? {})["application.icon-name"] ?? "");
-    }
     function setStreamVolume(node, value): void {
         const audio = node?.audio;
         if (audio)
             audio.volume = Theme.clamp(value, 0, Theme.volumeMax);
-    }
-    function adjustStreamVolume(node, delta): void {
-        const audio = node?.audio;
-        if (audio)
-            audio.volume = Theme.clamp((audio.volume ?? 0) + delta, 0, Theme.volumeMax);
     }
     function toggleStreamMute(node): void {
         const audio = node?.audio;
@@ -164,13 +143,6 @@ Singleton {
         if (!quiet)
             media.volumeToast();
     }
-    function adjustMicVolume(delta: real, quiet: bool): void {
-        const audio = media.source?.audio;
-        if (audio)
-            audio.volume = Theme.clamp((audio.volume ?? 0) + delta, 0, Theme.volumeMax);
-        if (!quiet)
-            media.micToast();
-    }
     function volumeUp(): void {
         media.adjustVolume(Theme.volumeStep);
     }
@@ -205,9 +177,6 @@ Singleton {
         if ((p.trackTitle ?? "") !== "")
             return true;
         return p.playbackState !== undefined && p.playbackState !== MprisPlaybackState.Stopped;
-    }
-    function playerList(): var {
-        return media._players;
     }
     function stablePlayers(): var {
         const list = media.rawPlayers().filter(p => media.isUsable(p));
@@ -244,12 +213,6 @@ Singleton {
     readonly property int usableCount: media._players.length
     readonly property var activePlayer: media._players.length > 0 ? media._players[0] : null
     readonly property int activePlayerIndex: media._stable.indexOf(media.activePlayer)
-    function playerCount(): int {
-        return media.usableCount;
-    }
-    function playerIndex(): int {
-        return media.activePlayerIndex;
-    }
     function cyclePlayer(): void {
         const stable = media._stable;
         if (stable.length < 2)

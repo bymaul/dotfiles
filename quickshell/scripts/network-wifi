@@ -1,0 +1,585 @@
+#!/usr/bin/env python3
+"""Small NetworkManager Wi-Fi helper for the Quickshell control panel.
+
+Mutations go through nmcli, serialized by the QML backend. Secrets arrive on
+stdin and are written with `nmcli connection edit` so they never appear in
+process arguments. Profiles are matched by their actual wireless SSID, not
+their display name, and failed temporary profiles are rolled back.
+"""
+
+import os
+import re
+import signal
+import subprocess
+import sys
+import uuid as uuid_mod
+from pathlib import Path
+
+
+class UsageError(Exception):
+    pass
+
+
+class CancelledError(BaseException):
+    pass
+
+
+def _handle_sigterm(_signum, _frame):
+    raise CancelledError("cancelled")
+
+
+def _env():
+    env = os.environ.copy()
+    env["LC_ALL"] = "C"
+    return env
+
+
+def run_cmd(args, *, input_text=None, check=False, timeout=None):
+    try:
+        proc = subprocess.run(
+            args,
+            input=input_text,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=_env(),
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Timed out - try again")
+    if check and proc.returncode != 0:
+        msg = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(msg or f"{args[0]} exited with status {proc.returncode}")
+    return proc
+
+
+def split_escaped(line):
+    fields = []
+    cur = []
+    esc = False
+    for ch in line:
+        if esc:
+            cur.append(ch)
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            fields.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    if esc:
+        cur.append("\\")
+    fields.append("".join(cur))
+    return fields
+
+
+def first_line(text):
+    for line in str(text or "").splitlines():
+        s = line.strip().replace("Error: ", "", 1)
+        if s:
+            return s if len(s) <= 160 else s[:160] + "…"
+    return ""
+
+
+def friendly_error(text):
+    raw = str(text or "").strip()
+    low = raw.lower()
+    if "wrong password" in low or "secrets were required" in low or "no secrets" in low or "psk mismatch" in low:
+        return "Wrong password, try again"
+    if "passphrase required" in low or "requires credentials" in low:
+        return "Enter the Wi-Fi password"
+    if "no network with ssid" in low or "could not be found" in low or "unknown connection" in low or "not found" in low:
+        return "Network not found - rescan and try again"
+    if "timed out" in low:
+        return "Timed out - try again"
+    return first_line(raw) or "Wi-Fi action failed - try again"
+
+
+def validate_ssid(ssid):
+    if not ssid:
+        raise UsageError("Invalid network name")
+    if len(ssid) > 128 or any(ord(c) < 32 or ord(c) == 127 for c in ssid):
+        raise UsageError("Invalid network name")
+
+
+def validate_secret(prop, secret):
+    if not secret:
+        raise UsageError("Enter the Wi-Fi password")
+    if "\n" in secret or "\r" in secret:
+        raise UsageError("Wi-Fi password cannot contain newlines")
+    if secret != secret.strip():
+        raise UsageError("Wi-Fi password cannot start or end with spaces")
+    if prop == "wifi-sec.psk":
+        is_hex = len(secret) == 64 and all(c in "0123456789abcdefABCDEF" for c in secret)
+        if not (8 <= len(secret) <= 63 or is_hex):
+            raise UsageError("Wi-Fi password must be 8-63 characters (or 64 hex characters)")
+
+
+def wifi_devices():
+    proc = run_cmd(
+        ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"],
+        check=True,
+        timeout=10,
+    )
+    devices = []
+    for line in proc.stdout.splitlines():
+        parts = split_escaped(line.rstrip("\r"))
+        if len(parts) < 4:
+            continue
+        dev, dev_type, state, conn = parts[0], parts[1], parts[2], parts[3]
+        if dev_type != "wifi":
+            continue
+        devices.append(
+            {
+                "device": dev,
+                "state": state,
+                "connection": "" if conn in ("", "--") else conn,
+            }
+        )
+    return devices
+
+
+def pick_wifi_device(preferred=None):
+    devices = wifi_devices()
+    if preferred:
+        for dev in devices:
+            if dev["device"] == preferred:
+                return dev
+        raise RuntimeError(f"Wi-Fi interface '{preferred}' not found")
+    for dev in devices:
+        if dev["state"] == "connected":
+            return dev
+    return devices[0] if devices else None
+
+
+def radio_enabled():
+    proc = run_cmd(["nmcli", "radio", "wifi"], check=True, timeout=10)
+    return proc.stdout.strip().lower() == "enabled"
+
+
+def ensure_radio_on():
+    if not radio_enabled():
+        run_cmd(["nmcli", "radio", "wifi", "on"], check=True, timeout=10)
+
+
+def saved_wifi_profiles():
+    proc = run_cmd(
+        ["nmcli", "-t", "-f", "NAME,UUID,TYPE,DEVICE", "connection", "show"],
+        check=True,
+        timeout=10,
+    )
+    profiles = []
+    for line in proc.stdout.splitlines():
+        parts = split_escaped(line.rstrip("\r"))
+        if len(parts) < 4:
+            continue
+        name, uid, ctype, dev = parts[0], parts[1], parts[2], parts[3]
+        if ctype != "802-11-wireless":
+            continue
+        meta = run_cmd(
+            [
+                "nmcli",
+                "-e",
+                "no",
+                "-g",
+                "802-11-wireless.ssid,connection.interface-name",
+                "connection",
+                "show",
+                "uuid",
+                uid,
+            ],
+            timeout=10,
+        ).stdout.splitlines()
+        ssid = meta[0] if len(meta) >= 1 else ""
+        iface = meta[1].strip() if len(meta) >= 2 else ""
+        if iface == "--":
+            iface = ""
+        profiles.append(
+            {
+                "name": name,
+                "ssid": ssid,
+                "uuid": uid,
+                "device": "" if dev in ("", "--") else dev,
+                "interface": iface,
+            }
+        )
+    return profiles
+
+
+def matching_wifi_profiles(ssid, iface):
+    matches = [
+        p
+        for p in saved_wifi_profiles()
+        if p["ssid"] == ssid and p["interface"] in ("", iface)
+    ]
+    matches.sort(key=lambda p: (p["interface"] != iface, not p["device"]))
+    return matches
+
+
+def skip_nmcli_error(text):
+    return "\n".join(
+        line for line in text.splitlines() if not line.strip().startswith("Error:")
+    )
+
+
+def set_secret_via_edit(profile_uuid, prop, secret):
+    validate_secret(prop, secret)
+    script = f"set {prop} {secret}\nsave\nquit\n"
+    proc = run_cmd(
+        ["nmcli", "connection", "edit", "uuid", profile_uuid],
+        input_text=script,
+        timeout=10,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(skip_nmcli_error(proc.stderr or proc.stdout or "") or "Failed to save Wi-Fi password")
+    combined = (proc.stderr or "") + "\n" + (proc.stdout or "")
+    for line in combined.splitlines():
+        if line.strip().startswith("Error:"):
+            raise RuntimeError(line.strip())
+
+
+def profile_meta(profile_uuid):
+    proc = run_cmd(
+        [
+            "nmcli",
+            "-e",
+            "no",
+            "-g",
+            "802-11-wireless-security.key-mgmt,802-11-wireless.band",
+            "connection",
+            "show",
+            "uuid",
+            profile_uuid,
+        ],
+        check=True,
+        timeout=10,
+    )
+    lines = proc.stdout.splitlines()
+    key_mgmt = lines[0].strip() if len(lines) >= 1 else ""
+    band_raw = lines[1].strip() if len(lines) >= 2 else ""
+    return key_mgmt, band_raw
+
+
+def band_for_freq(raw):
+    match = re.match(r"^\s*(\d+)", str(raw or ""))
+    if not match:
+        return ""
+    mhz = int(match.group(1))
+    if 2400 <= mhz < 2500:
+        return "2.4"
+    if 4900 <= mhz < 5925:
+        return "5"
+    if 5925 <= mhz < 7125:
+        return "6"
+    return ""
+
+
+def band_from_nm(raw):
+    return {"bg": "2.4", "a": "5", "6GHz": "6"}.get(str(raw or "").strip(), "auto")
+
+
+def detect_psk_key_mgmt(ssid, iface, pinned_band="auto"):
+    proc = run_cmd(
+        ["nmcli", "-t", "-f", "SSID,SECURITY,FREQ", "device", "wifi", "list", "ifname", iface, "--rescan", "no"],
+        timeout=10,
+    )
+    if proc.returncode != 0:
+        return None
+    saw_match = False
+    saw_wpa = False
+    saw_sae = False
+    for line in proc.stdout.splitlines():
+        parts = split_escaped(line.rstrip("\r"))
+        if len(parts) < 3 or parts[0] != ssid:
+            continue
+        if pinned_band != "auto" and band_for_freq(parts[2]) != pinned_band:
+            continue
+        saw_match = True
+        tokens = set(parts[1].upper().split())
+        if "WPA1" in tokens or "WPA2" in tokens:
+            saw_wpa = True
+        elif "WPA3" in tokens or "SAE" in tokens:
+            saw_sae = True
+    if not saw_match:
+        return None
+    if saw_sae and not saw_wpa:
+        return "sae"
+    return "wpa-psk"
+
+
+def nearby_security(ssid, iface):
+    proc = run_cmd(
+        ["nmcli", "-t", "-f", "SSID,SECURITY", "device", "wifi", "list", "ifname", iface, "--rescan", "no"],
+        timeout=10,
+    )
+    if proc.returncode != 0:
+        return ""
+    for line in proc.stdout.splitlines():
+        parts = split_escaped(line.rstrip("\r"))
+        if len(parts) >= 2 and parts[0] == ssid:
+            sec = parts[1].strip()
+            return "OPEN" if sec in ("", "--") else sec.upper()
+    return ""
+
+
+def cleanup_connection(con_uuid, *, delete_profile=False, restore_key_mgmt=None):
+    previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    try:
+        run_cmd(["nmcli", "connection", "down", "uuid", con_uuid], timeout=4)
+        if delete_profile:
+            run_cmd(["nmcli", "connection", "delete", "uuid", con_uuid], timeout=4)
+        elif restore_key_mgmt:
+            run_cmd(
+                ["nmcli", "connection", "modify", "uuid", con_uuid, "wifi-sec.key-mgmt", restore_key_mgmt],
+                timeout=4,
+            )
+    except Exception:
+        pass
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def global_encrypted_dns():
+    try:
+        text = Path("/etc/systemd/resolved.conf.d/99-qs-dns.conf").read_text()
+    except OSError:
+        return False
+    for line in text.splitlines():
+        if line.startswith("# qs-dns-provider:"):
+            return line.split(":", 1)[1].strip() in ("Cloudflare", "Google", "Custom")
+    return False
+
+
+def configure_profile_dns(profile_uuid):
+    if not global_encrypted_dns():
+        return
+    try:
+        run_cmd(
+            [
+                "nmcli", "connection", "modify", "uuid", profile_uuid,
+                "ipv4.dns", "", "ipv4.ignore-auto-dns", "yes",
+                "ipv6.dns", "", "ipv6.ignore-auto-dns", "yes",
+            ],
+            timeout=10,
+        )
+    except Exception:
+        pass
+
+
+def activate_profile(con_uuid, iface):
+    configure_profile_dns(con_uuid)
+    run_cmd(
+        ["nmcli", "--wait", "28", "connection", "up", "uuid", con_uuid, "ifname", iface],
+        check=True,
+        timeout=32,
+    )
+    run_cmd(
+        ["nmcli", "connection", "modify", "uuid", con_uuid, "connection.autoconnect", "yes"],
+        check=True,
+        timeout=10,
+    )
+
+
+def wifi_add_command(ssid, con_uuid, *, key_mgmt=None, hidden=False):
+    cmd = [
+        "nmcli", "connection", "add", "type", "wifi",
+        "con-name", ssid, "ssid", ssid,
+        "connection.uuid", con_uuid,
+        "connection.autoconnect", "no",
+    ]
+    if key_mgmt:
+        cmd += ["wifi-sec.key-mgmt", key_mgmt]
+    if hidden:
+        cmd += ["802-11-wireless.hidden", "yes"]
+    return cmd
+
+
+def connect_psk(ssid, password, hidden, iface):
+    validate_secret("wifi-sec.psk", password)
+    matches = matching_wifi_profiles(ssid, iface)
+    created = False
+    prev_km = None
+    reused = None
+    for profile in matches:
+        key_mgmt, band_raw = profile_meta(profile["uuid"])
+        if key_mgmt in ("", "wpa-psk", "sae"):
+            reused = (profile["uuid"], key_mgmt, band_raw)
+            break
+
+    if reused is not None:
+        con_uuid, cur_km, band_raw = reused
+        pinned_band = band_from_nm(band_raw)
+        detected = detect_psk_key_mgmt(ssid, iface, pinned_band=pinned_band)
+        desired = detected if detected is not None else (cur_km if cur_km in ("wpa-psk", "sae") else "wpa-psk")
+        if cur_km != desired:
+            prev_km = cur_km
+            run_cmd(
+                ["nmcli", "connection", "modify", "uuid", con_uuid, "wifi-sec.key-mgmt", desired],
+                check=True,
+                timeout=10,
+            )
+    else:
+        key_mgmt = detect_psk_key_mgmt(ssid, iface) or "wpa-psk"
+        con_uuid = str(uuid_mod.uuid4())
+        add_cmd = wifi_add_command(ssid, con_uuid, key_mgmt=key_mgmt, hidden=hidden)
+        created = True
+
+    try:
+        if created:
+            run_cmd(add_cmd, check=True, timeout=10)
+        set_secret_via_edit(con_uuid, "wifi-sec.psk", password)
+        activate_profile(con_uuid, iface)
+    except BaseException:
+        cleanup_connection(con_uuid, delete_profile=created, restore_key_mgmt=prev_km)
+        raise
+
+
+def connect_open(ssid, hidden, iface, *, owe=False):
+    con_uuid = str(uuid_mod.uuid4())
+    add_cmd = wifi_add_command(ssid, con_uuid, key_mgmt="owe" if owe else None, hidden=hidden)
+    try:
+        run_cmd(add_cmd, check=True, timeout=10)
+        activate_profile(con_uuid, iface)
+    except BaseException:
+        cleanup_connection(con_uuid, delete_profile=True)
+        raise
+
+
+def cmd_connect(ssid, password, hidden, iface):
+    validate_ssid(ssid)
+    ensure_radio_on()
+    dev = pick_wifi_device(iface)
+    if dev is None:
+        raise RuntimeError("No Wi-Fi device")
+    target_iface = dev["device"]
+    if password is not None:
+        connect_psk(ssid, password, hidden, target_iface)
+        return
+    existing = matching_wifi_profiles(ssid, target_iface)
+    if existing:
+        con_uuid = existing[0]["uuid"]
+        try:
+            activate_profile(con_uuid, target_iface)
+        except BaseException:
+            cleanup_connection(con_uuid)
+            raise
+        return
+    sec = nearby_security(ssid, target_iface)
+    if sec not in ("OPEN", "OWE", ""):
+        raise UsageError("Passphrase required")
+    connect_open(ssid, hidden, target_iface, owe=(sec == "OWE"))
+
+
+def cmd_disconnect(iface):
+    dev = pick_wifi_device(iface)
+    if dev is None:
+        raise RuntimeError("No Wi-Fi device")
+    if dev["state"] in ("disconnected", "unavailable", "unmanaged"):
+        return
+    run_cmd(["nmcli", "device", "disconnect", dev["device"]], check=True, timeout=10)
+
+
+def cmd_forget(ssid):
+    validate_ssid(ssid)
+    matches = [p for p in saved_wifi_profiles() if p["ssid"] == ssid]
+    if not matches:
+        raise RuntimeError("No saved network found")
+    for profile in matches:
+        run_cmd(["nmcli", "connection", "delete", "uuid", profile["uuid"]], check=True, timeout=10)
+
+
+def cmd_radio(state):
+    if state not in ("on", "off"):
+        raise UsageError("usage: network-wifi radio on|off")
+    run_cmd(["nmcli", "radio", "wifi", state], check=True, timeout=10)
+
+
+def parse_connect(args):
+    ssid = None
+    password_stdin = False
+    hidden = False
+    iface = None
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok == "--ssid" and i + 1 < len(args):
+            ssid = args[i + 1]
+            i += 2
+        elif tok == "--iface" and i + 1 < len(args):
+            iface = args[i + 1]
+            i += 2
+        elif tok == "--password-stdin":
+            password_stdin = True
+            i += 1
+        elif tok == "--hidden":
+            hidden = True
+            i += 1
+        else:
+            raise UsageError(f"unknown option '{tok}'")
+    if not ssid:
+        raise UsageError("connect requires --ssid")
+    password = None
+    if password_stdin:
+        password = sys.stdin.readline().rstrip("\r\n")
+        if password == "":
+            raise UsageError("Enter the Wi-Fi password")
+    return ssid, password, hidden, iface
+
+
+def main(argv):
+    if len(argv) < 2:
+        raise UsageError("usage: network-wifi connect|disconnect|forget|radio ...")
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+    cmd = argv[1]
+    args = argv[2:]
+    if cmd == "connect":
+        ssid, password, hidden, iface = parse_connect(args)
+        cmd_connect(ssid, password, hidden, iface)
+    elif cmd == "disconnect":
+        iface = None
+        i = 0
+        while i < len(args):
+            if args[i] == "--iface" and i + 1 < len(args):
+                iface = args[i + 1]
+                i += 2
+            else:
+                raise UsageError(f"unknown option '{args[i]}'")
+        cmd_disconnect(iface)
+    elif cmd == "forget":
+        ssid = None
+        i = 0
+        while i < len(args):
+            if args[i] == "--ssid" and i + 1 < len(args):
+                ssid = args[i + 1]
+                i += 2
+            else:
+                raise UsageError(f"unknown option '{args[i]}'")
+        if not ssid:
+            raise UsageError("forget requires --ssid")
+        cmd_forget(ssid)
+    elif cmd == "radio":
+        if len(args) != 1:
+            raise UsageError("usage: network-wifi radio on|off")
+        cmd_radio(args[0])
+    else:
+        raise UsageError(f"unknown command '{cmd}'")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv))
+    except CancelledError:
+        raise SystemExit(143)
+    except UsageError as exc:
+        print(f"network-wifi: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+    except KeyboardInterrupt:
+        raise SystemExit(130)
+    except RuntimeError as exc:
+        print(friendly_error(str(exc)), file=sys.stderr)
+        raise SystemExit(1)
+    except OSError as exc:
+        print(friendly_error(str(exc)), file=sys.stderr)
+        raise SystemExit(1)

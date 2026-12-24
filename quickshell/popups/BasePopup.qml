@@ -6,7 +6,6 @@ PopupWindow {
     id: base
     required property var bar
     property string anchorMode: "right"
-    property int extraTop: 0
     property bool useGrab: true
     property bool preventClose: false
     readonly property bool pickerActive: (bar?.screenshotTool?.pickerActive) === true
@@ -24,11 +23,13 @@ PopupWindow {
         }
         base.pendingAnchor = newWindow;
         base.wasVisible = true;
+        base.reanchoring = true;
         base.visible = false;
         deferredReanchorTimer.restart();
     }
     property var pendingAnchor: null
     property bool wasVisible: false
+    property bool reanchoring: false
     Timer {
         id: deferredReanchorTimer
         interval: 50
@@ -44,6 +45,7 @@ PopupWindow {
                 base.wasVisible = false;
                 base.kickGrab();
             }
+            base.reanchoring = false;
         }
     }
     Timer {
@@ -57,46 +59,75 @@ PopupWindow {
         base.regrab();
         busySettle.restart();
     }
-    function calmBusy(): void {
-        busySettle.stop();
-        base.preventClose = false;
-    }
     property var returnTo: null
-    property var extraGrabWindows: []
-    readonly property var effectiveGrabWindows: [base].concat(extraGrabWindows ?? [])
     property Item focusTarget: null
     property double openedAt: 0
+    property bool grabSuspended: false
     function focusTargetNow(): void {
         if (base.focusTarget && base.visible)
             base.focusTarget.forceActiveFocus();
     }
+    function suspendGrab(): void {
+        base.grabSuspended = true;
+        base.preventClose = false;
+        busyKeep.stop();
+        busySettle.stop();
+        grabTimer.stop();
+        grabRecovery.stop();
+        focusRetry.stop();
+        grab.active = false;
+    }
+    function resumeGrab(): void {
+        if (!base.grabSuspended)
+            return;
+        base.grabSuspended = false;
+        if (base.visible && !base.pickerActive)
+            base.regrab();
+    }
     function regrab(): void {
-        if (base.pickerActive)
+        if (base.pickerActive || base.grabSuspended)
             return;
         if (!grab.active && base.visible)
             grab.active = true;
     }
     function kickGrab(): void {
-        if (base.pickerActive)
+        if (base.pickerActive || base.grabSuspended)
             return;
         if (base.visible && base.useGrab)
             grabTimer.restart();
     }
-    function forceGrab(): void {
+    function recoverFocus(): void {
+        if (!base.visible || base.pickerActive || !base.useGrab || base.grabSuspended)
+            return;
+        base.preventClose = true;
+        busySettle.restart();
         grab.active = false;
+        grabRecovery.restart();
+    }
+    function finishFocusRecovery(): void {
+        if (!base.visible || base.pickerActive || !base.useGrab || base.grabSuspended)
+            return;
         grab.active = true;
+        base.focusTargetNow();
+        if (base.focusTarget && !base.focusTarget.activeFocus) {
+            base.focusAttempts = 0;
+            focusRetry.restart();
+        }
     }
     function close(): void {
         const hadGrab = grab.active;
         const back = base.pickerActive ? null : base.returnTo;
         base.returnTo = null;
         base.wasVisible = false;
+        base.reanchoring = false;
+        base.grabSuspended = false;
         base.pendingAnchor = null;
         deferredReanchorTimer.stop();
         preventCloseTimer.stop();
         busyKeep.stop();
         busySettle.stop();
         grabTimer.stop();
+        grabRecovery.stop();
         focusRetry.stop();
         base.preventClose = false;
         base.visible = false;
@@ -108,12 +139,6 @@ PopupWindow {
     }
     function escArmed(): bool {
         return true;
-    }
-    function quitArmed(): bool {
-        return true;
-    }
-    function quitAction(): void {
-        base.close();
     }
     function cancelOrClose(): void {
         base.close();
@@ -132,6 +157,7 @@ PopupWindow {
     }
     Shortcut {
         sequence: "Escape"
+        autoRepeat: false
         enabled: base.visible && base.escArmed()
         onActivated: base.cancelOrClose()
     }
@@ -146,7 +172,7 @@ PopupWindow {
     readonly property real anchorScreenHeight: anchorWin && anchorWin.screen && anchorWin.screen.height ? anchorWin.screen.height : (bar && bar.screen && bar.screen.height ? bar.screen.height : 0)
     readonly property string anchorScreenName: anchorWin && anchorWin.screen && anchorWin.screen.name ? anchorWin.screen.name : (bar && bar.screen && bar.screen.name ? bar.screen.name : "")
     readonly property bool anchorFullscreen: Services.HyprBridge.isAnyFullscreen(base.anchorScreenName)
-    readonly property real rightTop: Services.Theme.popupTopGap + base.extraTop
+    readonly property real rightTop: Services.Theme.popupTopGap
     readonly property real bottomReserve: (base.anchorFullscreen ? 0 : Services.Theme.barHeight) + Services.Theme.popupMargin
     readonly property real clampedRightTop: base.anchorScreenHeight > 0 ? Services.Theme.clamp(base.anchorScreenHeight - base.height - base.bottomReserve, Services.Theme.popupTopGap, base.rightTop) : base.rightTop
     readonly property real middleTop: anchorScreenHeight > 0 ? Math.max(Services.Theme.popupTopGap, anchorScreenHeight / 2 - height / 2 - (base.anchorFullscreen ? 0 : Services.Theme.barHeight)) : Services.Theme.popupTopGap
@@ -171,7 +197,7 @@ PopupWindow {
     }
     HyprlandFocusGrab {
         id: grab
-        windows: base.effectiveGrabWindows
+        windows: [base]
         onActiveChanged: {
             if (grab.active && base.visible) {
                 base.focusAttempts = 0;
@@ -187,7 +213,7 @@ PopupWindow {
                 return;
             if (!base.visible)
                 return;
-            if (base.pickerActive)
+            if (base.pickerActive || base.grabSuspended)
                 return;
             if (base.preventClose) {
                 base.regrab();
@@ -232,10 +258,17 @@ PopupWindow {
         onTriggered: grab.active = true
     }
     Timer {
+        id: grabRecovery
+        interval: Math.max(80, Services.Theme.grabDelay)
+        running: false
+        repeat: false
+        onTriggered: base.finishFocusRecovery()
+    }
+    Timer {
         id: busyKeep
         interval: 200
         repeat: true
-        running: base.preventClose && base.visible && !base.pickerActive
+        running: base.preventClose && base.visible && !base.pickerActive && !base.grabSuspended
         onTriggered: base.regrab()
     }
     Timer {
@@ -251,7 +284,7 @@ PopupWindow {
     Connections {
         target: Hyprland
         function onFocusedWorkspaceChanged(): void {
-            if (base.pickerActive)
+            if (base.pickerActive || base.grabSuspended)
                 return;
             if (base.visible && base.useGrab) {
                 grab.active = false;
@@ -262,7 +295,7 @@ PopupWindow {
     Connections {
         target: base
         function onWindowConnected(): void {
-            if (base.pickerActive)
+            if (base.pickerActive || base.grabSuspended)
                 return;
             if (base.visible && base.useGrab)
                 base.kickGrab();

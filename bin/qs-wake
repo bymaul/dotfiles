@@ -9,6 +9,7 @@ wake() {
 }
 
 wake
+qs ipc call bar refreshClock >/dev/null 2>&1 || true
 brightnessctl -r >/dev/null 2>&1 || true
 brightnessctl -rd '*:kbd_backlight' >/dev/null 2>&1 || true
 hyprctl hyprsunset gamma 100 >/dev/null 2>&1 || true

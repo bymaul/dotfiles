@@ -1,3 +1,5 @@
+singleton Clock 1.0 Clock.qml
+singleton Dns 1.0 Dns.qml
 singleton HyprBridge 1.0 HyprBridge.qml
 singleton LockIntent 1.0 LockIntent.qml
 singleton Theme 1.0 Theme.qml

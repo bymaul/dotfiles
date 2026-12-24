@@ -10,9 +10,6 @@ BasePopup {
     focusTarget: search.input
     implicitWidth: Services.Theme.launcherWidth
     implicitHeight: 16 + Services.Theme.rowHeight + Services.Theme.popupSpacing * 2 + Services.Theme.listHeight(Services.Theme.listVisible) + hint.implicitHeight
-    function quitArmed(): bool {
-        return !search.hasFocus;
-    }
     ListNavKeys {
         host: root
         navActive: !search.hasFocus
@@ -36,7 +33,7 @@ BasePopup {
         if (visible && !wasVisible) {
             root.appsCache = DesktopEntries.applications?.values ?? [];
             root.refreshBins();
-            root.loadHistory();
+            history.load();
             search.text = "";
             filter.selMoved = false;
             root.refilter();
@@ -93,224 +90,15 @@ BasePopup {
         }
     }
 
-    property var historyCounts: ({})
-    property var historyPending: []
-    property var historyRetryQueue: []
-    property var historyActiveBatch: []
-    property bool historyLoaded: false
-    property bool historyLoading: false
-    property bool historyRewriting: false
-    property bool historyRewriteQueued: false
-    property bool historyBackoff: false
-    property int historyFailures: 0
-    property bool historyErrorNotified: false
-    readonly property int historyQueueMax: 500
-    readonly property string historyFile: Services.Paths.dataPath("launch-history.jsonl")
-    onHistoryLoadedChanged: {
-        if (root.visible)
-            root.refilter();
+    LaunchHistory {
+        id: history
     }
-    function lookup(key: string): var {
-        return root.historyCounts[key] ?? {c: 0, t: 0};
-    }
-    function countFor(key: string): int {
-        return root.lookup(key).c;
-    }
-    function lastFor(key: string): real {
-        return root.lookup(key).t;
-    }
-    function recentCmds(prefix: string, limit: int): var {
-        const q = String(prefix ?? "").toLowerCase();
-        const out = [];
-        for (const k of Object.keys(root.historyCounts)) {
-            if (!k.startsWith("cmd:"))
-                continue;
-            const cmd = k.slice(4);
-            if (cmd === "")
-                continue;
-            const lc = cmd.toLowerCase();
-            if (q !== "" && !lc.startsWith(q) && !lc.includes(q))
-                continue;
-            const e = root.historyCounts[k];
-            out.push({name: cmd, key: k, use: e.c, last: e.t});
+    Connections {
+        target: history
+        function onLoadedChanged(): void {
+            if (root.visible)
+                root.refilter();
         }
-        out.sort((a, b) => (b.last - a.last) || (b.use - a.use));
-        return out.slice(0, Math.max(0, limit));
-    }
-    function record(key: string): void {
-        if (typeof key !== "string" || key === "" || key.length > 512)
-            return;
-        const e = root.lookup(key);
-        e.c += 1;
-        e.t = Date.now();
-        root.historyCounts[key] = e;
-        root.capKeys();
-        const line = JSON.stringify({k: key, t: e.t});
-        if (root.historyLoaded)
-            root.appendLines([line]);
-        else
-            root.historyPending.push(line);
-    }
-    function loadHistory(): void {
-        if (root.historyLoaded || root.historyLoading)
-            return;
-        if (root.historyFile === "")
-            return;
-        root.historyLoading = true;
-        historyReader.running = true;
-    }
-    function capKeys(): void {
-        const keys = Object.keys(root.historyCounts);
-        if (keys.length <= 200)
-            return;
-        keys.sort((a, b) => {
-            const ea = root.historyCounts[a];
-            const eb = root.historyCounts[b];
-            return (eb.c - ea.c) || (eb.t - ea.t);
-        });
-        for (const k of keys.slice(200))
-            delete root.historyCounts[k];
-    }
-    function writeCommand(lines: var, append: bool): var {
-        return ["timeout", "10", "sh", "-c", 'umask 077; d=$(dirname "$2"); mkdir -p "$d"; chmod 700 "$d"; printf "%s\\n" "$1" ' + (append ? ">>" : ">") + ' "$2"; chmod 600 "$2"', "qs", lines.join("\n"), root.historyFile];
-    }
-    function historyDelayMs(): int {
-        if (root.historyFailures <= 0)
-            return 5000;
-        const delays = [5000, 30000, 300000];
-        return delays[Math.min(root.historyFailures - 1, delays.length - 1)];
-    }
-    function retryHistory(): void {
-        root.historyBackoff = false;
-        root.pumpWrites();
-    }
-    function appendLines(lines: var): void {
-        for (const l of lines)
-            root.historyRetryQueue.push(l);
-        if (root.historyRetryQueue.length > root.historyQueueMax)
-            root.historyRetryQueue = root.historyRetryQueue.slice(-root.historyQueueMax);
-        root.pumpWrites();
-    }
-    function pumpWrites(): void {
-        if (root.historyFile === "" || root.historyBackoff)
-            return;
-        if (historyWriter.running || root.historyRewriting)
-            return;
-        if (root.historyRewriteQueued) {
-            root.historyRewriteQueued = false;
-            root.writeFull();
-            return;
-        }
-        if (root.historyRetryQueue.length === 0)
-            return;
-        root.historyActiveBatch = root.historyRetryQueue.slice(0, 50);
-        root.historyRetryQueue = root.historyRetryQueue.slice(50);
-        historyWriter.command = root.writeCommand(root.historyActiveBatch, true);
-        historyWriter.running = true;
-    }
-    function writeFull(): void {
-        if (root.historyFile === "")
-            return;
-        if (historyWriter.running || root.historyRewriting) {
-            root.historyRewriteQueued = true;
-            return;
-        }
-        const lines = [];
-        for (const k of Object.keys(root.historyCounts)) {
-            const e = root.historyCounts[k];
-            lines.push(JSON.stringify({k: k, c: e.c, t: e.t}));
-        }
-        root.historyRetryQueue = [];
-        root.historyActiveBatch = [];
-        root.historyRewriting = true;
-        historyWriter.command = root.writeCommand(lines, false);
-        historyWriter.running = true;
-    }
-    Process {
-        id: historyReader
-        command: ["timeout", "5", "sh", "-c", 'tail -n 2000 "$1" 2>/dev/null || cat "$1" 2>/dev/null', "qs", root.historyFile]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const counts = root.historyCounts;
-                let lines = 0;
-                for (const line of text.split("\n")) {
-                    if (line.trim() === "")
-                        continue;
-                    lines += 1;
-                    try {
-                        if (line.length > 2048)
-                            continue;
-                        const r = JSON.parse(line);
-                        if (typeof r.k !== "string" || r.k === "" || r.k.length > 512)
-                            continue;
-                        const e = counts[r.k] ?? {c: 0, t: 0};
-                        const dc = (typeof r.c === "number" && isFinite(r.c)) ? Math.max(0, Math.min(100000, r.c)) : 1;
-                        e.c += dc;
-                        if (typeof r.t === "number" && isFinite(r.t) && r.t > e.t)
-                            e.t = Math.min(r.t, Date.now());
-                        counts[r.k] = e;
-                    } catch (_) {}
-                }
-                root.capKeys();
-                if (lines > 1000) {
-                    root.historyPending = [];
-                    root.writeFull();
-                } else if (root.historyPending.length > 0) {
-                    root.appendLines(root.historyPending);
-                    root.historyPending = [];
-                }
-                root.historyLoading = false;
-                root.historyLoaded = true;
-            }
-        }
-        onExited: exitCode => {
-            if (root.historyLoading && !root.historyLoaded) {
-                root.historyLoading = false;
-                root.historyLoaded = true;
-            }
-        }
-    }
-    Process {
-        id: historyWriter
-        onExited: exitCode => {
-            const wasRewrite = root.historyRewriting;
-            root.historyRewriting = false;
-            if (exitCode !== 0) {
-                if (wasRewrite) {
-                    root.historyRewriteQueued = true;
-                } else {
-                    const combined = root.historyActiveBatch.concat(root.historyRetryQueue);
-                    root.historyRetryQueue = combined.length > root.historyQueueMax ? combined.slice(-root.historyQueueMax) : combined;
-                }
-                root.historyActiveBatch = [];
-                root.historyFailures += 1;
-                if (root.historyFailures >= 5 && !root.historyErrorNotified) {
-                    root.historyErrorNotified = true;
-                    Services.Notifs.notify({app: "launcher", summary: "Launch history not saved", body: "Check disk space or permissions.", syncId: "launch-history", timeout: 10000});
-                }
-                root.historyBackoff = true;
-                historyRetryTimer.interval = root.historyDelayMs();
-                historyRetryTimer.restart();
-                return;
-            }
-            root.historyFailures = 0;
-            root.historyErrorNotified = false;
-            root.historyBackoff = false;
-            historyRetryTimer.stop();
-            root.historyActiveBatch = [];
-            if (root.historyRewriteQueued) {
-                root.historyRewriteQueued = false;
-                root.writeFull();
-                return;
-            }
-            root.pumpWrites();
-        }
-    }
-    Timer {
-        id: historyRetryTimer
-        interval: 5000
-        repeat: false
-        onTriggered: root.retryHistory()
     }
     function refreshApps(): void {
         if (root.visible && !root.cmdMode) {
@@ -372,7 +160,7 @@ BasePopup {
             }
             if (best < 4) {
                 const key = "popup:" + def.popup;
-                out.push({name: def.name, ln: name, key: key, popup: def.popup, icon: "", score: best, use: root.countFor(key), last: root.lastFor(key)});
+                out.push({name: def.name, ln: name, key: key, popup: def.popup, icon: "", score: best, use: history.countFor(key), last: history.lastFor(key)});
             }
         }
     }
@@ -407,7 +195,7 @@ BasePopup {
             }
             if (best < 4) {
                 const appKey = "app:" + (app.id ?? name);
-                out.push({name: name, ln: String(name ?? "").toLowerCase(), key: appKey, entry: app, icon: app.icon ?? "", score: best, use: root.countFor(appKey), last: root.lastFor(appKey)});
+                out.push({name: name, ln: String(name ?? "").toLowerCase(), key: appKey, entry: app, icon: app.icon ?? "", score: best, use: history.countFor(appKey), last: history.lastFor(appKey)});
             }
         }
         root.matchSystemActions(q, out);
@@ -421,10 +209,10 @@ BasePopup {
             const score = FilterUtils.matchScoreLn(b.ln ?? "", q);
             if (score < 4) {
                 seen.add(b.name);
-                out.push({name: b.name, ln: b.ln ?? "", key: "bin:" + b.name, icon: "", score: score, use: root.countFor("bin:" + b.name), last: root.lastFor("bin:" + b.name)});
+                out.push({name: b.name, ln: b.ln ?? "", key: "bin:" + b.name, icon: "", score: score, use: history.countFor("bin:" + b.name), last: history.lastFor("bin:" + b.name)});
             }
         }
-        for (const c of root.recentCmds(root.cmdQuery, 5)) {
+        for (const c of history.recentCmds(root.cmdQuery, 5)) {
             if (!seen.has(c.name)) {
                 seen.add(c.name);
                 out.push({name: c.name, ln: c.name.toLowerCase(), key: c.key, icon: "", score: 1, use: c.use, last: c.last, isCmd: true});
@@ -450,10 +238,10 @@ BasePopup {
             const sel = root.entries[resultList.currentIndex] ?? null;
             if (filter.selMoved && sel) {
                 if (sel.isCmd) {
-                    root.record(sel.key);
+                    history.record(sel.key);
                     root.run(["sh", "-c", sel.name]);
                 } else {
-                    root.record("bin:" + sel.name);
+                    history.record("bin:" + sel.name);
                     root.run([sel.name]);
                 }
                 return;
@@ -463,20 +251,20 @@ BasePopup {
                 if (!picked)
                     return;
                 if (picked.isCmd) {
-                    root.record(picked.key);
+                    history.record(picked.key);
                     root.run(["sh", "-c", picked.name]);
                 } else {
-                    root.record("bin:" + picked.name);
+                    history.record("bin:" + picked.name);
                     root.run([picked.name]);
                 }
                 return;
             }
             const app = root.findApp(rest);
             if (app) {
-                root.record("app:" + (app.id ?? ""));
+                history.record("app:" + (app.id ?? ""));
                 root.runApp(app);
             } else {
-                root.record("cmd:" + rest);
+                history.record("cmd:" + rest);
                 root.run(["sh", "-c", rest]);
             }
             return;
@@ -485,13 +273,13 @@ BasePopup {
         if (!entry)
             return;
         if (entry.popup) {
-            root.record(entry.key ?? ("popup:" + entry.popup));
-            bar.togglePopup(entry.popup);
+            history.record(entry.key ?? ("popup:" + entry.popup));
+            bar.popupManager.togglePopup(entry.popup);
             return;
         }
         if (!entry.entry)
             return;
-        root.record(entry.key ?? ("app:" + (entry.entry.id ?? entry.name ?? "")));
+        history.record(entry.key ?? ("app:" + (entry.entry.id ?? entry.name ?? "")));
         root.runApp(entry.entry);
     }
     function findApp(rest: string): var {
@@ -569,7 +357,7 @@ BasePopup {
         root.run([term].concat(cmd));
     }
     function run(cmd: var): void {
-        bar.closePopups();
+        bar.popupManager.closePopups();
         Quickshell.execDetached(cmd);
     }
     PopupCard {
@@ -628,7 +416,7 @@ BasePopup {
         }
         HintText {
           id: hint
-          text: "↹ move · ↵ launch · > command"
+          text: "Tab move · Enter launch · > command"
         }
     }
 }

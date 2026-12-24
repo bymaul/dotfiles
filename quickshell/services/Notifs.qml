@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Notifications
+import "../components"
 Singleton {
     id: notifs
     property var toasts: []
@@ -22,27 +23,7 @@ Singleton {
     property int openSeq: 0
     property int openActiveSeq: -1
     property int openProcessSeq: -1
-    property bool openTimedOut: false
-    readonly property string openScript: `
-app="$1"
-entry="$2"
-path="$3"
-if [ -f "$path" ] && xdg-open "$path" >/dev/null 2>&1; then
-    exit 0
-fi
-addr=$(hyprctl clients -j 2>/dev/null | jq -r --arg a "$app" --arg d "$entry" 'def norm: ascii_downcase; def exact($v;$p): ($p != "") and (($v // "" | norm) == ($p | norm)); def part($v;$p): ($p != "") and (($v // "" | norm) | contains($p | norm)); sort_by(if (.focusHistoryID // -1) < 0 then 999999 else .focusHistoryID end) as $clients | first($clients[] | select(exact(.class;$a) or exact(.initialClass;$a) or exact(.class;$d) or exact(.initialClass;$d))) // first($clients[] | select(part(.class;$a) or part(.initialClass;$a) or part(.class;$d) or part(.initialClass;$d))) | .address // empty' 2>/dev/null)
-if [ -n "$addr" ]; then
-    hyprctl dispatch "hl.dsp.focus({ window = 'address:$addr' })" >/dev/null 2>&1 || hyprctl dispatch "focuswindow address:$addr" >/dev/null 2>&1
-    exit 0
-fi
-[ -n "$entry" ] || exit 1
-gtk-launch "$entry" >/dev/null 2>&1 && exit 0
-case "$entry" in
-    *.desktop) exit 1 ;;
-    *) gtk-launch "$entry.desktop" >/dev/null 2>&1 && exit 0 ;;
-esac
-exit 1
-`
+    readonly property string notifyHelper: decodeURIComponent(String(Qt.resolvedUrl("../scripts/notify-open")).replace(/^file:\/\//, ""))
     function syncIdOf(n): var {
         return n?.hints ? n.hints["x-canonical-private-synchronous"] : undefined;
     }
@@ -427,7 +408,6 @@ exit 1
     function pumpOpen(): void {
         if (openProcess.running || openDelay.running || notifs.openQueue.length === 0)
             return;
-        notifs.openTimedOut = false;
         notifs.activeOpen = notifs.openQueue[0];
         notifs.openQueue = notifs.openQueue.slice(1);
         notifs.openActiveSeq = ++notifs.openSeq;
@@ -436,7 +416,7 @@ exit 1
     function finishOpen(ok: bool, seq: int): void {
         if (!notifs.activeOpen || seq !== notifs.openActiveSeq)
             return;
-        openTimeout.stop();
+        openProcess.stopTimer();
         const req = notifs.activeOpen;
         notifs.activeOpen = null;
         notifs.openActiveSeq = -1;
@@ -553,6 +533,8 @@ exit 1
         notifs.trackClosed(notification);
         if (reemit)
             return;
+        if ([notification.appName, notification.summary].some(value => (value ?? "").trim().toLowerCase() === "laravel mix"))
+            return;
         if (Modes.dndActive && !notifs.bypassesDnd(notification))
             return;
         if (notifs.suppressToasts) {
@@ -566,6 +548,19 @@ exit 1
         notification.qsToastId = ++notifs.toastSeq;
         notifs.toasts = next;
     }
+    function buildHints(o): var {
+        const hints = {};
+        if (o.hints !== undefined && typeof o.hints === "object" && o.hints !== null)
+            for (const hk in o.hints)
+                hints[hk] = o.hints[hk];
+        if (o.value !== undefined)
+            hints["value"] = o.value;
+        if (o.syncId !== undefined)
+            hints["x-canonical-private-synchronous"] = o.syncId;
+        if (o.filepath !== undefined)
+            hints["filepath"] = o.filepath;
+        return hints;
+    }
     function notify(opts): void {
         const o = opts ?? {};
         if (o.syncId !== undefined && !(Modes.dndActive && !notifs.isOwnFeedback(o.app ?? ""))) {
@@ -578,30 +573,12 @@ exit 1
                 cur.appIcon = o.icon ?? "";
                 cur.expireTimeout = o.timeout ?? Theme.toastTimeout;
                 notifs.stampToast(cur);
-                cur.hints = {};
-                if (o.hints !== undefined && typeof o.hints === "object" && o.hints !== null)
-                    for (const hk in o.hints)
-                        cur.hints[hk] = o.hints[hk];
-                if (o.value !== undefined)
-                    cur.hints["value"] = o.value;
-                cur.hints["x-canonical-private-synchronous"] = o.syncId;
-                if (o.filepath !== undefined)
-                    cur.hints["filepath"] = o.filepath;
+                cur.hints = notifs.buildHints(o);
                 notifs.toastSeq += 1;
                 notifs.toasts = notifs.toasts.slice();
                 return;
             }
         }
-        const hints = {};
-        if (o.hints !== undefined && typeof o.hints === "object" && o.hints !== null)
-            for (const hk in o.hints)
-                hints[hk] = o.hints[hk];
-        if (o.value !== undefined)
-            hints["value"] = o.value;
-        if (o.syncId !== undefined)
-            hints["x-canonical-private-synchronous"] = o.syncId;
-        if (o.filepath !== undefined)
-            hints["filepath"] = o.filepath;
         notifs.handleNotification({
             appName: o.app ?? "",
             summary: o.summary ?? "",
@@ -609,7 +586,7 @@ exit 1
             urgency: o.urgency ?? NotificationUrgency.Normal,
             transient: false,
             resident: false,
-            hints: hints,
+            hints: notifs.buildHints(o),
             actions: o.actions ?? [],
             image: "",
             appIcon: o.icon ?? "",
@@ -642,16 +619,11 @@ exit 1
         if (notifs.centerVisible)
             notifs.timeTick += 1;
     }
-    Process {
+    TimedProcess {
         id: openProcess
-        onExited: exitCode => {
-            if (notifs.openTimedOut) {
-                notifs.openTimedOut = false;
-                notifs.finishOpen(false, notifs.openProcessSeq);
-                return;
-            }
-            notifs.finishOpen(exitCode === 0, notifs.openProcessSeq);
-        }
+        timeoutMs: 4000
+        onTimeout: notifs.finishOpen(false, notifs.openProcessSeq)
+        onCompleted: exitCode => notifs.finishOpen(exitCode === 0, notifs.openProcessSeq)
     }
     Timer {
         id: openDelay
@@ -662,21 +634,9 @@ exit 1
                 notifs.pumpOpen();
                 return;
             }
-            openProcess.command = ["timeout", "3", "sh", "-c", notifs.openScript, "qs", notifs.activeOpen.app, notifs.activeOpen.key, notifs.activeOpen.path];
+            openProcess.command = ["timeout", "3", notifs.notifyHelper, "open", notifs.activeOpen.app, notifs.activeOpen.key, notifs.activeOpen.path];
             notifs.openProcessSeq = notifs.openActiveSeq;
-            openTimeout.restart();
-            openProcess.running = true;
-        }
-    }
-    Timer {
-        id: openTimeout
-        interval: 4000
-        repeat: false
-        onTriggered: {
-            if (!openProcess.running)
-                return;
-            notifs.openTimedOut = true;
-            openProcess.running = false;
+            openProcess.start();
         }
     }
 

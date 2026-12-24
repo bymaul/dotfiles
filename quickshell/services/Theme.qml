@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../components"
 
 Singleton {
     id: root
@@ -61,19 +62,6 @@ Singleton {
     readonly property string activeScheme: typeof root.palette.active === "string" && root.palette.active !== "" ? root.palette.active : "vague"
     readonly property string activeLabel: typeof root.palette.label === "string" && root.palette.label !== "" ? root.palette.label : "Vague"
     readonly property var schemes: root.palette.schemes ?? []
-    readonly property var schemeLabels: root.schemes.map(s => s.label)
-    readonly property var swatches: [
-        root.pick("ui", "accent", "#aeaed1"),
-        root.pick("ui", "red", "#d8647e"),
-        root.pick("ui", "yellow", "#f3be7c"),
-        root.pick("ui", "green", "#7fa563"),
-        root.pick("ui", "blue", "#6e94b2"),
-        root.pick("ui", "purple", "#bb9dbd")
-    ]
-    function schemeIdFor(label) {
-        const hit = root.schemes.find(s => s.label === label);
-        return hit ? hit.id : "";
-    }
     function applyScheme(id) {
         if (typeof id !== "string" || id === "")
             return;
@@ -86,7 +74,6 @@ Singleton {
             runTheme(["set", "wallpaper", "--image", path]);
     }
     property bool applying: false
-    property bool themeTimedOut: false
     property var pendingThemeArgs: null
     function runTheme(args) {
         if (root.applying) {
@@ -95,8 +82,7 @@ Singleton {
         }
         root.applying = true;
         themeProc.command = ["sh", "-c", 'for c in "$HOME/.local/bin/theme" "$HOME/dotfiles/bin/theme"; do [ -x "$c" ] && exec "$c" "$@"; done; exit 99', "theme"].concat(args);
-        themeProc.running = true;
-        themeTimeout.restart();
+        themeProc.start();
     }
 
     FileView {
@@ -107,28 +93,15 @@ Singleton {
         onTextChanged: root.loadPalette(this.text())
         onLoaded: root.loadPalette(this.text())
     }
-    Timer {
-        id: themeTimeout
-        interval: 30000
-        repeat: false
-        onTriggered: {
-            if (!themeProc.running)
-                return;
-            root.themeTimedOut = true;
-            themeProc.running = false;
+    TimedProcess {
+        id: themeProc
+        timeoutMs: 30000
+        onTimeout: {
             root.applying = false;
             root.pendingThemeArgs = null;
             Notifs.notify({app: "settings", summary: "Theme switch timed out", body: "The theme script did not finish.", syncId: "theme", timeout: 8000});
         }
-    }
-    Process {
-        id: themeProc
-        onExited: exitCode => {
-            themeTimeout.stop();
-            if (root.themeTimedOut) {
-                root.themeTimedOut = false;
-                return;
-            }
+        onCompleted: exitCode => {
             root.applying = false;
             if (root.pendingThemeArgs !== null) {
                 const next = root.pendingThemeArgs;
@@ -158,14 +131,12 @@ Singleton {
     property int popupPadding: 8
     property int popupSpacing: 8
     property int rowHeight: 36
-    property int listRowHeight: 40
     property int toastWidth: 300
     property int osdWidth: 150
     property int osdBottomMargin: 20
     property int barHeight: 34
     property bool workspacesOnLeft: false
     property bool trayOnBar: false
-    property bool powerShowShortcuts: false
     property int groupSpacing: 16
     property int tightSpacing: 8
     property int barIconPadding: 0
@@ -175,7 +146,6 @@ Singleton {
     property int titleMargin: 10
     property int listVisible: 7
     property int resultMax: 40
-    property int tileHeight: 40
 
     property int grabDelay: 100
     property int focusDelay: root.grabDelay + 50
@@ -193,10 +163,6 @@ Singleton {
     property real volumeStep: 0.02
     property int brightnessStep: 5
     property int brightnessMin: 0
-
-    property real sigHigh: 0.75
-    property real sigMed: 0.5
-    property real sigLow: 0.25
 
     function clamp(x, a, b): real {
         return Math.max(a, Math.min(b, x));

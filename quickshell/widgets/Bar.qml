@@ -63,14 +63,9 @@ PanelWindow {
     BarDivider {}
     WlrLayershell.namespace: "qs-bar"
 
+    readonly property alias popupManager: popups
     readonly property int rightPopupBottom: popups.rightPopupBottom
     readonly property int rightPopupWidth: popups.rightPopupWidth
-    function popupByName(name: string): var { return popups.popupByName(name); }
-    function closePopups(): void { popups.closePopups(); }
-    function togglePopup(name: string): void { popups.togglePopup(name); }
-    function openFromPanel(name: string): void { popups.openFromPanel(name); }
-    function openAudio(input: bool): void { popups.openAudio(input); }
-    function openExclusive(target, returnTo = null): void { popups.openExclusive(target, returnTo); }
     function followPopupAnchor(): void { popups.followPopupAnchor(bar.currentPopupAnchor()); }
 
     function lockSecure(): bool {
@@ -82,7 +77,7 @@ PanelWindow {
     }
     function lockScreen(): void {
         Services.LockIntent.markLocked();
-        bar.closePopups();
+        bar.popupManager.closePopups();
         if (lockContext && typeof lockContext.reset === "function")
             lockContext.reset();
         if (sessionLock)
@@ -152,7 +147,10 @@ PanelWindow {
         function onFocusedWorkspaceChanged(): void { bar.followPopupAnchor(); }
     }
     onFocusedNameChanged: bar.followPopupAnchor()
-    onScreenChanged: bar.followPopupAnchor()
+    onScreenChanged: {
+        bar.followPopupAnchor();
+        popups.recoverFocus();
+    }
     readonly property int screenCount: Quickshell.screens.length
     onScreenCountChanged: {
         bar.followPopupAnchor();
@@ -163,10 +161,6 @@ PanelWindow {
 
     MonitorHeader {
         screenName: bar.mainName
-    }
-    SystemClock {
-        id: systemClock
-        precision: SystemClock.Minutes
     }
     Row {
         id: systemStatus
@@ -184,14 +178,14 @@ PanelWindow {
         }
         Clock {
             bar: bar
-            clockSource: systemClock
+            clockSource: Services.Clock
         }
     }
 
     BarPopups {
         id: popups
         bar: bar
-        clock: systemClock
+        clock: Services.Clock
     }
     BarShortcuts {
         bar: bar
@@ -210,7 +204,7 @@ PanelWindow {
         onClicked: {
             if (root.dnd)
                 Services.Modes.toggleDnd();
-            bar.togglePopup("control");
+            bar.popupManager.togglePopup("control", "notifications");
         }
         implicitWidth: Math.max(bellRef.implicitWidth, slashRef.implicitWidth) + root.hPadding * 2
         Text {
@@ -250,7 +244,7 @@ PanelWindow {
         required property var clockSource
         anchors.verticalCenter: parent.verticalCenter
         glyph: Qt.formatDateTime(clockSource?.date ?? new Date(), "ddd dd MMM HH:mm")
-        onClicked: bar.togglePopup("control")
+        onClicked: bar.popupManager.togglePopup("control", "calendar")
     }
 
     component DepCheck: Process {
@@ -306,7 +300,7 @@ PanelWindow {
         glyphColor: Services.Power.levelColor(Services.Power.pct)
         tipText: Services.Power.statusLine
         tipAnchor: bar
-        onClicked: bar.togglePopup("control")
+        onClicked: bar.popupManager.togglePopup("power")
     }
 
     component MemCpu: Item {
@@ -480,30 +474,30 @@ PanelWindow {
         QsShortcut {
             appid: "qs-bar"
             name: "control"; description: "Open the control panel"
-            onPressed: { if (root.unlocked()) root.bar.togglePopup("control"); }
+            onPressed: { if (root.unlocked()) root.bar.popupManager.togglePopup("control"); }
         }
         QsShortcut {
             appid: "qs-bar"
             name: "power"; description: "Open the power menu"
-            onPressed: { if (root.unlocked()) root.bar.togglePopup("power"); }
+            onPressed: { if (root.unlocked()) root.bar.popupManager.togglePopup("power"); }
         }
         QsShortcut {
             appid: "qs-bar"
             name: "settings"; description: "Open settings"
-            onPressed: { if (root.unlocked()) root.bar.togglePopup("settings"); }
+            onPressed: { if (root.unlocked()) root.bar.popupManager.togglePopup("settings"); }
         }
 
         QsShortcut {
             name: "launcher"; description: "Open the application launcher"
-            onPressed: { if (root.unlocked()) root.bar.togglePopup("launcher"); }
+            onPressed: { if (root.unlocked()) root.bar.popupManager.togglePopup("launcher"); }
         }
         QsShortcut {
             name: "clipboard"; description: "Open the clipboard history picker"
-            onPressed: { if (root.unlocked()) root.bar.togglePopup("clipboard"); }
+            onPressed: { if (root.unlocked()) root.bar.popupManager.togglePopup("clipboard"); }
         }
         QsShortcut {
             name: "emoji"; description: "Open the emoji picker"
-            onPressed: { if (root.unlocked()) root.bar.togglePopup("emoji"); }
+            onPressed: { if (root.unlocked()) root.bar.popupManager.togglePopup("emoji"); }
         }
 
         QsShortcut {

@@ -36,6 +36,7 @@ MANIFEST=(
 )
 
 DRY_RUN=0 VERIFY=0 BACKUP=0 NO_PLUGINS=0 ASSUME_YES=0
+SWITCHED=0
 BACKUP_DIR="${DOT_BACKUP_DIR:-$HOME/.local/share/dotfiles-backup/$(date +%Y%m%d-%H%M%S)}"
 MODE=install
 SEL_CATS=()
@@ -98,6 +99,21 @@ rel() { printf '%s' "${1#"$HOME"/}"; }
 
 is_link_to() { [ -L "$1" ] && [ "$(readlink -f "$1")" = "$2" ]; }
 
+peer_root() {
+    local dest=$1 src=$2 target rel_src root
+    [ -L "$dest" ] || return 1
+    rel_src="${src#"$REPO"/}"
+    target="$(readlink -f "$dest" 2>/dev/null)" || return 1
+    case "$target" in
+        */"$rel_src") ;;
+        *) return 1 ;;
+    esac
+    root="${target%/"$rel_src"}"
+    [ -n "$root" ] && [ "$root" != "$REPO" ] || return 1
+    [ -f "$root/install.sh" ] && [ -e "$root/$rel_src" ] || return 1
+    printf '%s' "$root"
+}
+
 back_up() {
     local dest=$1 target="$BACKUP_DIR/$(rel "$1")"
     if [ "$DRY_RUN" -eq 1 ]; then dry "would back up $(rel "$dest")"; return 0; fi
@@ -107,7 +123,7 @@ back_up() {
 }
 
 put_link() {
-    local src=$1 dest=$2
+    local src=$1 dest=$2 root=""
     if [ "$VERIFY" -eq 1 ]; then
         is_link_to "$dest" "$src" || mismatch "$(rel "$dest") should link to $src"
         return 0
@@ -115,7 +131,11 @@ put_link() {
     [ "$DRY_RUN" -eq 0 ] && mkdir -p "$(dirname "$dest")"
     if [ -L "$dest" ]; then
         is_link_to "$dest" "$src" && return 0
-        warn "$(rel "$dest") is a foreign symlink - skipping"
+        if ! root="$(peer_root "$dest" "$src")"; then
+            warn "$(rel "$dest") is a foreign symlink - skipping"
+            return 0
+        fi
+        if [ "$DRY_RUN" -eq 1 ]; then dry "would switch $(rel "$dest") from $root"; return 0; fi
     elif [ -e "$dest" ]; then
         if [ "$BACKUP" -eq 1 ]; then back_up "$dest"; else
             warn "$(rel "$dest") holds unmanaged content - skipping (re-run with --backup)"
@@ -124,6 +144,10 @@ put_link() {
     fi
     if [ "$DRY_RUN" -eq 1 ]; then dry "would link $(rel "$dest") -> $src"; return 0; fi
     ln -sfn "$(realpath --relative-to="$(dirname "$dest")" "$src")" "$dest"
+    if [ -n "$root" ]; then
+        SWITCHED=$((SWITCHED + 1))
+        log "switching $(rel "$dest") from $root"
+    fi
 }
 
 is_shared() {
@@ -286,6 +310,10 @@ for bin in hyprctl quickshell foot nvim herdr zsh starship lazygit \
     command -v "$bin" >/dev/null 2>&1 || { printf '  \033[1;31m%s\033[0m missing\n' "$bin"; missing=1; }
 done
 [ "$missing" -eq 0 ] || warn "some requirements are missing - see README.md (pkglist.txt)"
+
+if [ "$SWITCHED" -gt 0 ]; then
+    warn "switched $SWITCHED link(s) from another checkout - restart Quickshell to load the new config"
+fi
 
 cat <<EOF
 

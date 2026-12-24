@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""Root-side DNS configuration for the Quickshell control panel.
+
+Configures systemd-resolved with DNS-over-TLS for encrypted providers and
+switches NetworkManager to systemd-resolved. Connection profiles are cleared
+of per-link DNS in encrypted mode so lookup traffic uses only the global
+encrypted servers.
+"""
+
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+RESOLVED_DROPIN = Path("/etc/systemd/resolved.conf.d/99-qs-dns.conf")
+NM_DROPIN = Path("/etc/NetworkManager/conf.d/zz-qs-dns.conf")
+LEGACY_NM_DROPIN = Path("/etc/NetworkManager/conf.d/99-qs-dns.conf")
+RESOLV_CONF = Path("/etc/resolv.conf")
+RESOLV_BACKUP = Path("/etc/resolv.conf.qs-backup")
+STUB_RESOLV = Path("/run/systemd/resolve/stub-resolv.conf")
+PROVIDERS = {
+    "Cloudflare": (
+        ["1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"],
+        "cloudflare-dns.com",
+    ),
+    "Google": (
+        ["8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844"],
+        "dns.google",
+    ),
+}
+DOT_HOSTS = {
+    "1.1.1.1": "cloudflare-dns.com",
+    "1.0.0.1": "cloudflare-dns.com",
+    "2606:4700:4700::1111": "cloudflare-dns.com",
+    "2606:4700:4700::1001": "cloudflare-dns.com",
+    "8.8.8.8": "dns.google",
+    "8.8.4.4": "dns.google",
+    "2001:4860:4860::8888": "dns.google",
+    "2001:4860:4860::8844": "dns.google",
+    "9.9.9.9": "dns.quad9.net",
+    "149.112.112.112": "dns.quad9.net",
+    "2620:fe::fe": "dns.quad9.net",
+    "2620:fe::9": "dns.quad9.net",
+}
+
+
+class UsageError(Exception):
+    pass
+
+
+def env():
+    result = os.environ.copy()
+    result["LC_ALL"] = "C"
+    result["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    return result
+
+
+def run_cmd(args, *, check=False, timeout=15):
+    try:
+        proc = subprocess.run(
+            args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env(),
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Timed out - try again")
+    if check and proc.returncode != 0:
+        msg = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(msg or f"{args[0]} exited with status {proc.returncode}")
+    return proc
+
+
+def split_escaped(line):
+    fields = []
+    cur = []
+    esc = False
+    for ch in line:
+        if esc:
+            cur.append(ch)
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            fields.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    if esc:
+        cur.append("\\")
+    fields.append("".join(cur))
+    return fields
+
+
+def write_if_changed(path, content):
+    path = Path(path)
+    try:
+        if path.read_text() == content:
+            return False
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(content)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+    return True
+
+
+def parse_custom_servers(raw):
+    tokens = [t for t in re.split(r"[\s,]+", str(raw or "").strip()) if t]
+    if not tokens:
+        raise UsageError("Enter at least one DNS server")
+    if len(tokens) > 8:
+        raise UsageError("Use at most 8 DNS servers")
+    servers = []
+    for token in tokens:
+        if any(ord(c) < 32 or ord(c) == 127 for c in token):
+            raise UsageError("Invalid DNS server")
+        try:
+            ip = ipaddress.ip_address(token)
+        except ValueError:
+            raise UsageError(f"Invalid DNS server '{token}'")
+        value = str(ip)
+        if value not in servers:
+            servers.append(value)
+    return servers
+
+
+def dns_profiles():
+    proc = run_cmd(["nmcli", "-t", "-f", "UUID,TYPE", "connection", "show"], timeout=10)
+    if proc.returncode != 0:
+        return []
+    profiles = []
+    for line in proc.stdout.splitlines():
+        parts = split_escaped(line.rstrip("\r"))
+        if len(parts) < 2:
+            continue
+        uid, ctype = parts[0], parts[1]
+        if uid and ctype in ("802-11-wireless", "802-3-ethernet"):
+            profiles.append(uid)
+    return profiles
+
+
+def connected_dns_devices():
+    proc = run_cmd(
+        ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device", "status"],
+        timeout=10,
+    )
+    if proc.returncode != 0:
+        return []
+    devices = []
+    for line in proc.stdout.splitlines():
+        parts = split_escaped(line.rstrip("\r"))
+        if len(parts) < 3:
+            continue
+        dev, dtype, state = parts[0], parts[1], parts[2]
+        if state == "connected" and dtype in ("wifi", "ethernet"):
+            devices.append(dev)
+    return devices
+
+
+def modify_profiles(encrypted):
+    for uid in dns_profiles():
+        if encrypted:
+            args = [
+                "nmcli", "connection", "modify", "uuid", uid,
+                "ipv4.dns", "", "ipv4.ignore-auto-dns", "yes",
+                "ipv6.dns", "", "ipv6.ignore-auto-dns", "yes",
+            ]
+        else:
+            args = [
+                "nmcli", "connection", "modify", "uuid", uid,
+                "ipv4.dns", "", "ipv4.ignore-auto-dns", "no",
+                "ipv6.dns", "", "ipv6.ignore-auto-dns", "no",
+            ]
+        run_cmd(args, check=True, timeout=10)
+
+
+def resolved_config(provider, servers):
+    if provider == "DHCP":
+        return None
+    if provider in PROVIDERS:
+        dot_host = PROVIDERS[provider][1]
+        entries = [f"{server}#{dot_host}" for server in servers]
+        tls_mode = "yes"
+    else:
+        entries = []
+        mapped = 0
+        for server in servers:
+            host = DOT_HOSTS.get(server)
+            if host:
+                entries.append(f"{server}#{host}")
+                mapped += 1
+            else:
+                entries.append(server)
+        tls_mode = "yes" if mapped == len(servers) else "opportunistic"
+    lines = [
+        "# Managed by Quickshell DNS settings.",
+        f"# qs-dns-provider: {provider}",
+        f"# qs-dns-servers: {' '.join(servers)}",
+        "[Resolve]",
+        f"DNS={' '.join(entries)}",
+        f"DNSOverTLS={tls_mode}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def nm_dnsmasq_pids():
+    proc = run_cmd(["pgrep", "-x", "dnsmasq"], timeout=5)
+    if proc.returncode != 0:
+        return []
+    pids = []
+    for raw in proc.stdout.split():
+        try:
+            pid = int(raw)
+            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+        except (ValueError, OSError):
+            continue
+        if "/run/NetworkManager/dnsmasq.pid" in cmdline:
+            pids.append(pid)
+    return pids
+
+
+def stop_nm_dnsmasq():
+    pids = nm_dnsmasq_pids()
+    for pid in pids:
+        try:
+            os.kill(pid, 15)
+        except OSError:
+            pass
+    for _ in range(20):
+        if not nm_dnsmasq_pids():
+            return
+        time.sleep(0.1)
+    for pid in nm_dnsmasq_pids():
+        try:
+            os.kill(pid, 9)
+        except OSError:
+            pass
+
+
+def dnsmasq_running():
+    return bool(nm_dnsmasq_pids())
+
+
+def resolv_is_stub():
+    try:
+        return RESOLV_CONF.is_symlink() and RESOLV_CONF.resolve() == STUB_RESOLV.resolve()
+    except OSError:
+        return False
+
+
+def ensure_resolv_symlink():
+    if resolv_is_stub():
+        return
+    if RESOLV_CONF.exists() and not RESOLV_CONF.is_symlink() and not RESOLV_BACKUP.exists():
+        RESOLV_BACKUP.write_bytes(RESOLV_CONF.read_bytes())
+        os.chmod(RESOLV_BACKUP, 0o644)
+    if RESOLV_CONF.is_symlink() or RESOLV_CONF.exists():
+        RESOLV_CONF.unlink()
+    RESOLV_CONF.symlink_to(STUB_RESOLV)
+
+
+def wait_for_resolved_stub():
+    for _ in range(30):
+        if STUB_RESOLV.exists():
+            return
+        time.sleep(0.1)
+    raise RuntimeError("systemd-resolved stub resolver did not start")
+
+
+def wait_for_network():
+    for _ in range(20):
+        if connected_dns_devices():
+            return
+        time.sleep(0.25)
+
+
+def apply_dns(provider, servers):
+    encrypted = provider != "DHCP"
+    already_migrated = NM_DROPIN.exists() and resolv_is_stub() and not dnsmasq_running()
+    config = resolved_config(provider, servers)
+    if config is None:
+        try:
+            RESOLVED_DROPIN.unlink()
+        except FileNotFoundError:
+            pass
+    else:
+        write_if_changed(RESOLVED_DROPIN, config)
+    try:
+        LEGACY_NM_DROPIN.unlink()
+    except FileNotFoundError:
+        pass
+    write_if_changed(NM_DROPIN, "[main]\ndns=systemd-resolved\n")
+    modify_profiles(encrypted)
+    run_cmd(["systemctl", "enable", "systemd-resolved"], check=True, timeout=15)
+    run_cmd(["systemctl", "restart", "systemd-resolved"], check=True, timeout=20)
+    wait_for_resolved_stub()
+    if not already_migrated:
+        run_cmd(["systemctl", "restart", "NetworkManager"], check=True, timeout=20)
+        wait_for_network()
+        stop_nm_dnsmasq()
+    for dev in connected_dns_devices():
+        try:
+            run_cmd(["nmcli", "device", "reapply", dev], timeout=10)
+        except Exception:
+            pass
+    ensure_resolv_symlink()
+    try:
+        run_cmd(["resolvectl", "flush-caches"], timeout=5)
+    except Exception:
+        pass
+
+
+def main(argv):
+    if os.geteuid() != 0:
+        print("network-dns-root: must run as root", file=sys.stderr)
+        return 1
+    if len(argv) < 2:
+        raise UsageError("usage: network-dns-root apply <provider> [--servers ...]")
+    if argv[1] != "apply":
+        raise UsageError(f"unknown command '{argv[1]}'")
+    args = argv[2:]
+    if not args:
+        raise UsageError("apply requires a provider")
+    lookup = {name.lower(): name for name in ("DHCP", "Cloudflare", "Google", "Custom")}
+    provider = lookup.get(args[0].lower())
+    if not provider:
+        raise UsageError(f"unknown DNS provider '{args[0]}'")
+    custom_raw = None
+    i = 1
+    while i < len(args):
+        if args[i] == "--servers" and i + 1 < len(args):
+            custom_raw = args[i + 1]
+            i += 2
+        else:
+            raise UsageError(f"unknown option '{args[i]}'")
+    if provider == "Custom":
+        servers = parse_custom_servers(custom_raw)
+    elif provider in PROVIDERS:
+        servers = PROVIDERS[provider][0]
+    else:
+        servers = []
+    apply_dns(provider, servers)
+    print(json.dumps({"provider": provider, "servers": servers}))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv))
+    except UsageError as exc:
+        print(f"network-dns-root: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+    except (RuntimeError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(1)

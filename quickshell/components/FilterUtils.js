@@ -21,14 +21,6 @@ function matchScoreLn(t, query) {
     return 4;
 }
 
-function matchScore(text, q) {
-    return matchScoreLn(String(text ?? "").toLowerCase(), String(q ?? "").toLowerCase());
-}
-
-function scoreLowered(hayLower, needLower) {
-    return matchScoreLn(hayLower, needLower);
-}
-
 function escHtml(s) {
     return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }

@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Configure system DNS with encrypted DoT through systemd-resolved.
+
+This user-facing helper validates requests, calls the root-side helper through
+pkexec, and reports the active provider from the managed resolved drop-in.
+"""
+
+import ipaddress
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+
+RESOLVED_DROPIN = Path("/etc/systemd/resolved.conf.d/99-qs-dns.conf")
+ROOT_HELPER = Path(__file__).with_name("network-dns-root")
+
+
+class UsageError(Exception):
+    pass
+
+
+class CancelledError(BaseException):
+    pass
+
+
+def _handle_sigterm(_signum, _frame):
+    raise CancelledError("cancelled")
+
+
+def _env():
+    env = os.environ.copy()
+    env["LC_ALL"] = "C"
+    return env
+
+
+def run_cmd(args, *, check=False, timeout=180):
+    try:
+        proc = subprocess.run(
+            args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=_env(),
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Timed out - try again")
+    if check and proc.returncode != 0:
+        msg = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(msg or f"{args[0]} exited with status {proc.returncode}")
+    return proc
+
+
+def first_line(text):
+    for line in str(text or "").splitlines():
+        s = line.strip().replace("Error: ", "", 1)
+        if s:
+            return s if len(s) <= 160 else s[:160] + "…"
+    return ""
+
+
+def friendly_error(text):
+    raw = str(text or "").strip()
+    low = raw.lower()
+    if "timed out" in low:
+        return "Timed out - try again"
+    if any(part in low for part in ("request dismissed", "not authorized", "dismissed", "authentication")):
+        return "Authentication cancelled"
+    line = first_line(raw)
+    return line or "Failed to update DNS"
+
+
+def read_status():
+    try:
+        text = RESOLVED_DROPIN.read_text()
+    except OSError:
+        return {"provider": "DHCP", "servers": []}
+    provider = ""
+    servers = []
+    for line in text.splitlines():
+        if line.startswith("# qs-dns-provider:"):
+            provider = line.split(":", 1)[1].strip()
+        elif line.startswith("# qs-dns-servers:"):
+            servers = line.split(":", 1)[1].split()
+    if provider not in ("Cloudflare", "Google", "Custom"):
+        return {"provider": "DHCP", "servers": []}
+    return {"provider": provider, "servers": servers}
+
+
+def parse_custom_servers(raw):
+    tokens = [t for t in re.split(r"[\s,]+", str(raw or "").strip()) if t]
+    if not tokens:
+        raise UsageError("Enter at least one DNS server")
+    if len(tokens) > 8:
+        raise UsageError("Use at most 8 DNS servers")
+    servers = []
+    for token in tokens:
+        if any(ord(c) < 32 or ord(c) == 127 for c in token):
+            raise UsageError("Invalid DNS server")
+        try:
+            ip = ipaddress.ip_address(token)
+        except ValueError:
+            raise UsageError(f"Invalid DNS server '{token}'")
+        value = str(ip)
+        if value not in servers:
+            servers.append(value)
+    return servers
+
+
+def cmd_set(args):
+    if not args:
+        raise UsageError("set requires a provider")
+    provider_input = args[0]
+    lookup = {name.lower(): name for name in ("DHCP", "Cloudflare", "Google", "Custom")}
+    provider = lookup.get(provider_input.lower())
+    if not provider:
+        raise UsageError(f"unknown DNS provider '{provider_input}'")
+    custom_raw = None
+    i = 1
+    while i < len(args):
+        if args[i] == "--servers" and i + 1 < len(args):
+            custom_raw = args[i + 1]
+            i += 2
+        else:
+            raise UsageError(f"unknown option '{args[i]}'")
+    command = ["pkexec", str(ROOT_HELPER), "apply", provider]
+    if provider == "Custom":
+        command.extend(["--servers", " ".join(parse_custom_servers(custom_raw))])
+    proc = run_cmd(command)
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr or proc.stdout or "Failed to update DNS")
+    try:
+        result = json.loads(proc.stdout.strip())
+        if isinstance(result, dict) and result.get("provider") == provider:
+            return result
+    except Exception:
+        pass
+    return read_status()
+
+
+def main(argv):
+    if len(argv) < 2:
+        raise UsageError("usage: network-dns status|set ...")
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+    if argv[1] == "status":
+        if len(argv) > 2:
+            raise UsageError("status takes no arguments")
+        result = read_status()
+    elif argv[1] == "set":
+        result = cmd_set(argv[2:])
+    else:
+        raise UsageError(f"unknown command '{argv[1]}'")
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv))
+    except CancelledError:
+        raise SystemExit(143)
+    except UsageError as exc:
+        print(f"network-dns: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+    except (RuntimeError, OSError) as exc:
+        print(friendly_error(str(exc)), file=sys.stderr)
+        raise SystemExit(1)

@@ -41,17 +41,18 @@ ShellRoot {
 
     IpcHandler {
         target: "bar"
-        function closePopups(): void { bar.closePopups(); }
+        function closePopups(): void { bar.popupManager.closePopups(); }
         function toggle(name: string): void {
             if (typeof name !== "string" || name === "" || name.length > 64)
                 return;
             if (!/^[A-Za-z0-9_-]+$/.test(name))
                 return;
-            bar.togglePopup(name);
+            bar.popupManager.togglePopup(name);
         }
         function lock(): void { bar.lockScreen(); }
         function locked(): bool { return bar.lockSecure(); }
         function screenOff(): void { bar.prepareLockForScreenOff(); }
+        function refreshClock(): void { Services.Clock.refresh(); }
         function powerKey(): void { bar.handlePowerKey(); }
         function screenshot(mode: string): void {
             if (typeof mode !== "string" || mode.length > 16)

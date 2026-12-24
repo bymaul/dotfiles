@@ -1,15 +1,32 @@
 #!/bin/sh
 set -u
 
-qs ipc call bar lock >/dev/null 2>&1 || exit 1
+suspend=0
+if [ "${1:-}" = "--suspend" ]; then
+    suspend=1
+elif [ "$#" -gt 0 ]; then
+    echo "usage: qs-lock [--suspend]" >&2
+    exit 2
+fi
+
+fail() {
+    if [ "$suspend" -eq 1 ] && command -v notify-send >/dev/null 2>&1; then
+        notify-send -a quickshell -u critical "Suspend cancelled" "The lock screen did not engage." >/dev/null 2>&1 || true
+    fi
+    exit 1
+}
+
+qs ipc call bar lock >/dev/null 2>&1 || fail
 
 i=0
 while [ "$i" -lt 20 ]; do
     if [ "$(qs ipc call bar locked 2>/dev/null)" = "true" ]; then
+        if [ "$suspend" -eq 1 ]; then
+            exec systemctl suspend -i
+        fi
         exit 0
     fi
     i=$((i + 1))
     sleep 0.1
 done
-
-exit 1
+fail

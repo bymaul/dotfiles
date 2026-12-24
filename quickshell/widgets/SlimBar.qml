@@ -25,10 +25,6 @@ PanelWindow {
     MonitorHeader {
         screenName: slim.slimName
     }
-    SystemClock {
-        id: slimClock
-        precision: SystemClock.Minutes
-    }
     Text {
         anchors {
             right: parent.right
@@ -36,7 +32,7 @@ PanelWindow {
             verticalCenter: parent.verticalCenter
         }
         visible: slim.mainFullscreen
-        text: Qt.formatDateTime(slimClock.date, "ddd dd MMM HH:mm")
+        text: Qt.formatDateTime(Services.Clock.date, "ddd dd MMM HH:mm")
         color: Services.Theme.fg
         font.family: Services.Theme.font
         font.pixelSize: Services.Theme.px13

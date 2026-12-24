@@ -159,27 +159,6 @@ function ratesForMode(modes, resKey) {
     return out;
 }
 
-function diagInches(live) {
-    if (!live || !(live.physicalWidth > 0) || !(live.physicalHeight > 0))
-        return 0;
-    return Math.sqrt(live.physicalWidth * live.physicalWidth + live.physicalHeight * live.physicalHeight) / 25.4;
-}
-
-function monitorDetails(live) {
-    if (!live)
-        return "";
-    const diag = diagInches(live);
-    const parts = [];
-    if (diag > 0) {
-        parts.push(diag.toFixed(1) + '"');
-        if (typeof live.width === "number" && typeof live.height === "number") {
-            const diagPx = Math.sqrt(live.width * live.width + live.height * live.height);
-            parts.push(Math.round(diagPx / diag) + " DPI");
-        }
-    }
-    return parts.join("  ·  ");
-}
-
 function validScaleValues(w, h) {
     const W = Number(w), H = Number(h);
     if (!(W > 0) || !(H > 0))
@@ -229,6 +208,47 @@ function cycleOpt(list, cur, dir) {
     if (i < 0)
         i = 0;
     return list[(i + dir + list.length) % list.length];
+}
+
+function lidOptions() {
+    return ["suspend", "lock", "ignore"];
+}
+
+function profileOptions() {
+    return ["keep", "powersaver", "balanced", "performance"];
+}
+
+function criticalActions() {
+    return ["notify", "lock", "suspend", "hibernate", "poweroff"];
+}
+
+function profileOrder(hasPerformance) {
+    return hasPerformance ? ["balanced", "powersaver", "performance"] : ["balanced", "powersaver"];
+}
+
+function orderNamesByAxis(monitors, axis) {
+    const list = Array.isArray(monitors) ? monitors.slice() : [];
+    const byAxis = axis === "column" ? (a, b) => (a?.y ?? 0) - (b?.y ?? 0) : (a, b) => (a?.x ?? 0) - (b?.x ?? 0);
+    return list.sort(byAxis).map(m => String(m?.name ?? ""));
+}
+
+function layoutAxis(monitors) {
+    const list = Array.isArray(monitors) ? monitors : [];
+    if (list.length < 2)
+        return "row";
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    for (const m of list) {
+        const x = m?.x ?? 0, y = m?.y ?? 0;
+        if (x < minX)
+            minX = x;
+        if (x > maxX)
+            maxX = x;
+        if (y < minY)
+            minY = y;
+        if (y > maxY)
+            maxY = y;
+    }
+    return (maxY - minY) > (maxX - minX) ? "column" : "row";
 }
 
 function fmtTimeout(s) {

@@ -192,7 +192,9 @@ Singleton {
         return bridge.matchFullscreen(name, true);
     }
     function isAnyFullscreen(name: string): bool {
-        return bridge.isFullscreen(name) || bridge.isSpecialFullscreen(name);
+        if (bridge.isSpecialActive(name))
+            return bridge.isSpecialFullscreen(name);
+        return bridge.isFullscreen(name);
     }
     Connections {
         target: Hyprland

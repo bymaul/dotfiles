@@ -15,6 +15,14 @@ TEMPLATE_DIR="$REPO/theme/templates"
 FILTER="$REPO/theme/lib/matugen.jq"
 SETTINGS="${XDG_DATA_HOME:-$HOME/.local/share}/quickshell/settings.json"
 QS_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+GTK3_SETTINGS="$CONFIG_HOME/gtk-3.0/settings.ini"
+GTK3_CSS="$CONFIG_HOME/gtk-3.0/gtk.css"
+GTK4_SETTINGS="$CONFIG_HOME/gtk-4.0/settings.ini"
+QT6CT_DIR="$CONFIG_HOME/qt6ct"
+QT6CT_CONF="$QT6CT_DIR/qt6ct.conf"
+QT6CT_COLORS="$QT6CT_DIR/colors"
+XSETTINGS_CONF="$CONFIG_HOME/xsettingsd/xsettingsd.conf"
 
 NO_HOOKS=0
 IMAGE=""
@@ -133,6 +141,96 @@ render_template() {
     mv -f "$out.tmp" "$out"
 }
 
+set_ini_key() {
+    local file=$1 section=$2 key=$3 value=$4 tmp
+    mkdir -p "$(dirname "$file")"
+    if [ ! -f "$file" ]; then
+        printf '[%s]\n%s=%s\n' "$section" "$key" "$value" > "$file"
+        return 0
+    fi
+    tmp="$file.tmp.$$"
+    awk -v section="$section" -v key="$key" -v value="$value" '
+        function key_of(line) {
+            sub(/=.*/, "", line)
+            gsub(/^[ \t]+|[ \t]+$/, "", line)
+            return line
+        }
+        function section_of(line, s) {
+            s = line
+            sub(/^\[[ \t]*/, "", s)
+            sub(/[ \t]*\].*$/, "", s)
+            return s
+        }
+        BEGIN { in_section = 0; seen = 0; done = 0 }
+        /^[ \t]*\[/ {
+            if (in_section && !done) {
+                print key "=" value
+                done = 1
+            }
+            in_section = (section_of($0) == section)
+            if (in_section)
+                seen = 1
+            print
+            next
+        }
+        in_section && !done && key_of($0) == key {
+            print key "=" value
+            done = 1
+            next
+        }
+        { print }
+        END {
+            if (in_section && !done) {
+                print key "=" value
+                done = 1
+            }
+            if (!seen) {
+                print "[" section "]"
+                print key "=" value
+            }
+        }
+    ' "$file" > "$tmp"
+    mv -f "$tmp" "$file"
+}
+
+update_xsettings() {
+    local dark=$1 theme=$2 tmp
+    [ -f "$XSETTINGS_CONF" ] || return 0
+    tmp="$XSETTINGS_CONF.tmp.$$"
+    awk -v dark="$dark" -v theme="$theme" '
+        BEGIN { themed = 0; prefer = 0 }
+        /^Net\/ThemeName([ \t]|$)/ {
+            print "Net/ThemeName \"" theme "\""
+            themed = 1
+            next
+        }
+        /^Gtk\/ApplicationPreferDarkTheme([ \t]|$)/ {
+            print "Gtk/ApplicationPreferDarkTheme " dark
+            prefer = 1
+            next
+        }
+        { print }
+        END {
+            if (!themed)
+                print "Net/ThemeName \"" theme "\""
+            if (!prefer)
+                print "Gtk/ApplicationPreferDarkTheme " dark
+        }
+    ' "$XSETTINGS_CONF" > "$tmp"
+    mv -f "$tmp" "$XSETTINGS_CONF"
+}
+
+apply_user_configs() {
+    local scheme=$1 dark=1 theme=Adwaita-dark file
+    for file in "$GTK3_SETTINGS" "$GTK4_SETTINGS"; do
+        set_ini_key "$file" Settings gtk-theme-name "$theme"
+        set_ini_key "$file" Settings gtk-application-prefer-dark-theme "$dark"
+    done
+    set_ini_key "$QT6CT_CONF" Appearance color_scheme_path "$QT6CT_COLORS/$scheme.conf"
+    set_ini_key "$QT6CT_CONF" Appearance custom_palette true
+    update_xsettings "$dark" "$theme"
+}
+
 render_all() {
     local scheme=$1 palette="$TMP/palette.json"
 
@@ -145,6 +243,8 @@ render_all() {
     render_template "$TEMPLATE_DIR/yazi-flavor.toml.in" "$REPO/yazi/flavors/theme.yazi/flavor.toml"
     render_template "$TEMPLATE_DIR/lazygit.yml.in" "$REPO/lazygit/config.yml"
     render_template "$TEMPLATE_DIR/hypr.lua.in" "$REPO/hypr/theme.lua"
+    render_template "$TEMPLATE_DIR/gtk3.css.in" "$GTK3_CSS"
+    render_template "$TEMPLATE_DIR/qt6ct-colors.conf.in" "$QT6CT_COLORS/$scheme.conf"
 
     jq '{
         bg: .ui.bg,
@@ -207,6 +307,13 @@ persist() {
 
 run_hooks() {
     [ "$NO_HOOKS" -eq 1 ] && return 0
+    if command -v gsettings >/dev/null 2>&1; then
+        gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark >/dev/null 2>&1 || warn "gsettings gtk-theme failed"
+        gsettings set org.gnome.desktop.interface color-scheme prefer-dark >/dev/null 2>&1 || warn "gsettings color-scheme failed"
+    fi
+    if pgrep -x xsettingsd >/dev/null 2>&1; then
+        pkill -HUP -x xsettingsd 2>/dev/null || true
+    fi
     if command -v bat >/dev/null 2>&1; then
         bat cache --build >/dev/null 2>&1 || warn "bat cache --build failed"
     fi
@@ -226,6 +333,7 @@ apply_scheme() {
     TMP="$(mktemp -d "${TMPDIR:-/tmp}/theme.XXXXXX")"
     scheme="$(resolve_palette "$1")"
     render_all "$scheme"
+    apply_user_configs "$scheme"
     persist "$scheme"
     run_hooks
     printf 'theme: %s\n' "$(jq -r '.label' "$TMP/palette.json")"
@@ -267,7 +375,12 @@ case "$cmd" in
     apply)
         parse_flags "$@"
         scheme="$(current_scheme)"
-        apply_scheme "${scheme:-vague}"
+        [ -n "$scheme" ] || scheme=vague
+        if [ "$scheme" != "wallpaper" ] && [ ! -f "$PALETTE_DIR/$scheme.json" ]; then
+            warn "saved scheme $scheme is unavailable, falling back to vague"
+            scheme=vague
+        fi
+        apply_scheme "$scheme"
         ;;
     ""|-h|--help|help) usage ;;
     *) die "unknown command: $cmd" ;;

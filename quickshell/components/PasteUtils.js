@@ -18,3 +18,7 @@ function isTerminal(winClass) {
 function pasteMods(winClass) {
     return isTerminal(winClass) ? "CTRL, SHIFT" : "CTRL";
 }
+
+function pasteCommand(address, winClass) {
+    return "hl.dsp.send_shortcut({ mods = \"" + pasteMods(winClass) + "\", key = \"V\", window = \"address:" + address + "\" })";
+}

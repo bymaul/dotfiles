@@ -114,8 +114,7 @@ Singleton {
         }
         if (!stale)
             return;
-        const byAxis = axis === "column" ? (a, b) => (a.y ?? 0) - (b.y ?? 0) : (a, b) => (a.x ?? 0) - (b.x ?? 0);
-        const ordered = live.slice().sort(byAxis).map(m => String(m.name));
+        const ordered = U.orderNamesByAxis(live, axis);
         const map = monitors.layoutCoords(ordered, axis);
         for (const n of Object.keys(map))
             monitors.putMonitorCfg(n, {pos: map[n]});
@@ -222,20 +221,11 @@ Singleton {
             return U.resKeyOf(cfg.res);
         return "Preferred";
     }
-    function monitorDetails(name: string): string {
-        return U.monitorDetails(monitors.monitorLive(name));
-    }
     function monitorRes(name: string): string {
         const cfg = monitors.monitorCfg(name);
         if (typeof cfg.res === "string" && cfg.res !== "")
             return cfg.res;
-        const live = monitors.monitorLive(name);
-        if (live && typeof live.width === "number" && typeof live.height === "number") {
-            if (typeof live.refreshRate === "number")
-                return live.width + "x" + live.height + "@" + live.refreshRate.toFixed(2) + "Hz";
-            return live.width + "x" + live.height;
-        }
-        return "preferred";
+        return U.liveModeStr(monitors.monitorLive(name)) || "preferred";
     }
     function monitorSummary(name: string): string {
         const live = monitors.monitorLive(name);
@@ -293,14 +283,10 @@ Singleton {
         }
         if (!q && !monitors.appliedMonitors.includes(name))
             monitors.appliedMonitors = [...monitors.appliedMonitors, name];
-        if (!monitors.monitorEnabled(name)) {
-            if (!monitors.canDisableMonitor(name)) {
-                monitors.putMonitorCfg(name, {enabled: true});
-                monitors.lastApplyMsg = name + " kept enabled (only display)";
-                Settings.scheduleSave();
-                return;
-            }
-            monitors.applyTracked(monitors.monitorRuleDesc(name), monitors.monitorRuleCode(name), q, name);
+        if (!monitors.monitorEnabled(name) && !monitors.canDisableMonitor(name)) {
+            monitors.putMonitorCfg(name, {enabled: true});
+            monitors.lastApplyMsg = name + " kept enabled (only display)";
+            Settings.scheduleSave();
             return;
         }
         monitors.applyTracked(monitors.monitorRuleDesc(name), monitors.monitorRuleCode(name), q, name);
@@ -384,30 +370,14 @@ Singleton {
         Settings.scheduleSave();
     }
     function layoutAxis(): string {
-        const live = monitors.enabledMonitors();
-        if (live.length < 2)
-            return "row";
-        let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
-        for (const m of live) {
-            const x = m.x ?? 0, y = m.y ?? 0;
-            if (x < minX)
-                minX = x;
-            if (x > maxX)
-                maxX = x;
-            if (y < minY)
-                minY = y;
-            if (y > maxY)
-                maxY = y;
-        }
-        return (maxY - minY) > (maxX - minX) ? "column" : "row";
+        return U.layoutAxis(monitors.enabledMonitors());
     }
     function reflowPositions(): var {
         const enabled = monitors.layoutMonitors().filter(m => m && monitors.monitorLive(m.name) !== null);
         if (enabled.length < 2)
             return {moved: [], map: {}};
         const axis = monitors.layoutAxis();
-        const byAxis = axis === "column" ? (a, b) => (a.y ?? 0) - (b.y ?? 0) : (a, b) => (a.x ?? 0) - (b.x ?? 0);
-        const order = enabled.slice().sort(byAxis).map(m => String(m.name));
+        const order = U.orderNamesByAxis(enabled, axis);
         const map = monitors.layoutCoords(order, axis);
         const moved = [];
         for (const n of order) {
@@ -470,12 +440,15 @@ Singleton {
         monitors.putMonitorCfg(name, patch);
         Settings.scheduleSave();
     }
-    function applyTracked(label: string, code: string, quiet: bool, key: string): void {
-        const k = typeof key === "string" && key !== "" ? key : label;
-        monitors.applyQueue = [...monitors.applyQueue.filter(j => j.key !== k), {label: label, code: code, quiet: !!quiet, key: k}];
+    function enqueueApply(job: var, key: string): void {
+        monitors.applyQueue = [...monitors.applyQueue.filter(j => j.key !== key), job];
         if (monitors.applyQueue.length > 20)
             monitors.applyQueue = monitors.applyQueue.slice(monitors.applyQueue.length - 20);
         monitors.pumpApply();
+    }
+    function applyTracked(label: string, code: string, quiet: bool, key: string): void {
+        const k = typeof key === "string" && key !== "" ? key : label;
+        monitors.enqueueApply({label: label, code: code, quiet: !!quiet, key: k}, k);
     }
     function applyBatched(label: string, codes: var, quiet: bool, keys: var): void {
         const list = Array.isArray(codes) ? codes.slice() : [];
@@ -483,10 +456,7 @@ Singleton {
         if (list.length === 0 || names.length === 0)
             return;
         const k = names.join(",");
-        monitors.applyQueue = [...monitors.applyQueue.filter(j => j.key !== k), {label: label, codes: list, quiet: !!quiet, key: k, batch: true}];
-        if (monitors.applyQueue.length > 20)
-            monitors.applyQueue = monitors.applyQueue.slice(monitors.applyQueue.length - 20);
-        monitors.pumpApply();
+        monitors.enqueueApply({label: label, codes: list, quiet: !!quiet, key: k, batch: true}, k);
     }
     function pumpApply(): void {
         if (monApply.running || monitors.applyQueue.length === 0)
@@ -541,8 +511,6 @@ Singleton {
             return;
         }
         monitors.putMonitorCfg(name, {enabled: on});
-        if (!on && monitors.mainMonitor === name)
-            monitors.mainMonitor = "auto";
         if (monitors.displayMode === "duplicate") {
             Settings.scheduleSave();
             monitors.applyConfigReload("Display " + (on ? "enabled" : "disabled"));
@@ -671,10 +639,6 @@ Singleton {
                         live[m.name] = true;
                 }
                 monitors.appliedMonitors = monitors.appliedMonitors.filter(n => live[n]);
-                if (monitors.monitors.length > 0 && monitors.mainMonitor !== "auto" && (!live[monitors.mainMonitor] || !monitors.monitorEnabled(monitors.mainMonitor))) {
-                    monitors.mainMonitor = "auto";
-                    Settings.scheduleSave();
-                }
                 monitors.monitorsReady = true;
                 monitors.applyScannedMonitors();
             }
