@@ -160,7 +160,7 @@ Rectangle {
                         horizontalAlignment: Text.AlignHCenter
                         text: box.modelData.res
                         color: box.modelData.active ? Services.Theme.accentFg : Services.Theme.dim
-                        opacity: 0.85
+                        opacity: Services.Theme.isLight ? 1 : 0.85
                         font.family: Services.Theme.font
                         font.pixelSize: Services.Theme.px10
                         elide: Text.ElideRight

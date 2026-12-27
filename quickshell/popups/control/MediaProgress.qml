@@ -46,7 +46,7 @@ Item {
         width: root.timeWidth
         text: root.totalText
         color: root.timeColor
-        opacity: root.selected ? 0.78 : 1
+        opacity: root.selected ? (Services.Theme.isLight ? 1 : 0.78) : 1
         font.family: Services.Theme.font
         font.pixelSize: Services.Theme.px10
         horizontalAlignment: Text.AlignRight

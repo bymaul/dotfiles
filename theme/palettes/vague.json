@@ -1,5 +1,6 @@
 {
   "label": "Vague",
+  "type": "dark",
   "ui": {
     "bg": "#141415",
     "surface": "#1c1c24",

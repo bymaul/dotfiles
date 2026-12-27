@@ -1,5 +1,6 @@
 {
   "label": "Ember Soft",
+  "type": "dark",
   "ui": {
     "bg": "#242320",
     "surface": "#2c2b28",

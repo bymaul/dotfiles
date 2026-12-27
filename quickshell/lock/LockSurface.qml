@@ -19,6 +19,7 @@ Item {
     readonly property var lockPlayer: Services.Media.activePlayer
     readonly property string bgHex: String(Services.Theme.bg ?? "")
     readonly property string surfaceHex: String(Services.Theme.surface ?? "")
+    readonly property bool lightTheme: Services.Theme.isLight
 
     function alphaColor(hex: string, alpha: real): color {
         const match = /^#([0-9a-fA-F]{6})$/.exec(String(hex ?? ""));
@@ -112,27 +113,27 @@ Item {
             orientation: Gradient.Vertical
             GradientStop {
                 position: 0.0
-                color: root.tint(0.52)
+                color: root.tint(root.lightTheme ? 0.66 : 0.52)
             }
             GradientStop {
                 position: 0.18
-                color: root.tint(0.16)
+                color: root.tint(root.lightTheme ? 0.62 : 0.16)
             }
             GradientStop {
                 position: 0.36
-                color: root.tint(0.38)
+                color: root.tint(root.lightTheme ? 0.88 : 0.38)
             }
             GradientStop {
                 position: 0.55
-                color: root.tint(0.52)
+                color: root.tint(root.lightTheme ? 0.88 : 0.52)
             }
             GradientStop {
                 position: 0.72
-                color: root.tint(0.34)
+                color: root.tint(root.lightTheme ? 0.70 : 0.34)
             }
             GradientStop {
                 position: 1.0
-                color: root.tint(0.94)
+                color: root.tint(root.lightTheme ? 0.96 : 0.94)
             }
         }
     }
@@ -363,7 +364,6 @@ Item {
                         visible: field.text.length === 0
                         text: "Password"
                         color: Services.Theme.dim
-                        opacity: 0.8
                         font.family: Services.Theme.font
                         font.pixelSize: Math.round(13 * root.uiScale)
                     }

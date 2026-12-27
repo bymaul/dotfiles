@@ -9,7 +9,8 @@ BasePopup {
     anchorMode: "middle"
     focusTarget: search.input
     implicitWidth: Services.Theme.launcherWidth
-    implicitHeight: 16 + Services.Theme.rowHeight + Services.Theme.popupSpacing * 2 + Services.Theme.listHeight(Services.Theme.listVisible) + hint.implicitHeight
+    implicitHeight: Services.Theme.popupPadding * 2 + Services.Theme.rowHeight + Services.Theme.popupSpacing * 2 + Services.Theme.listHeight(Services.Theme.listVisible) + root.hintHeight
+    readonly property real hintHeight: Math.max(12, Math.ceil(hint.implicitHeight))
     ListNavKeys {
         host: root
         navActive: !search.hasFocus
@@ -22,6 +23,17 @@ BasePopup {
     property var entries: []
     readonly property bool cmdMode: String(search.text ?? "").trim().startsWith(">")
     readonly property string cmdQuery: String(search.text ?? "").trim().slice(1).trim().toLowerCase().slice(0, 256)
+    readonly property string trimmedQuery: String(search.text ?? "").trim()
+    readonly property string emptyText: {
+        if (root.cmdMode) {
+            if (root.cmdQuery === "")
+                return binScanner.running ? "Scanning commands…" : "No commands found";
+            return 'No matches for "' + root.cmdQuery + '" · Enter runs it';
+        }
+        if (root.trimmedQuery === "")
+            return "No apps found";
+        return 'No matches for "' + root.trimmedQuery + '"';
+    }
     FilterState {
         id: filter
         onRefilterRequested: {
@@ -365,58 +377,77 @@ BasePopup {
             id: search
             accentBorder: root.cmdMode
             catchEscape: true
+            placeholder: "Search apps or type > for command"
             onTextChanged: filter.schedule()
             onUpPressed: root.stepSelection(-1)
             onDownPressed: root.stepSelection(1)
             onAccepted: root.launch()
             onEscapePressed: search.releaseFocus()
         }
-        ListView {
-            id: resultList
+        Item {
             width: parent.width
             height: Services.Theme.listHeight(Services.Theme.listVisible)
-            clip: true
-            model: root.entries
-            spacing: Services.Theme.listSpacing
-            onCountChanged: clampListView(resultList)
-            delegate: ResultRow {
-                required property var modelData
-                required property int index
-                selected: resultList.currentIndex === index
-                onClicked: {
-                    resultList.currentIndex = index;
-                    filter.selMoved = true;
-                    root.launch();
-                }
-                NotificationIcon {
-                    id: rowIcon
-                    rawIcon: Services.Theme.launcherShowIcons ? (modelData.icon ?? modelData.entry?.icon ?? "") : ""
-                    iconSize: 22
-                    anchors {
-                        left: parent.left
-                        leftMargin: 10
+            ListView {
+                id: resultList
+                anchors.fill: parent
+                clip: true
+                model: root.entries
+                spacing: Services.Theme.listSpacing
+                onCountChanged: clampListView(resultList)
+                delegate: ResultRow {
+                    required property var modelData
+                    required property int index
+                    selected: resultList.currentIndex === index
+                    onClicked: {
+                        resultList.currentIndex = index;
+                        filter.selMoved = true;
+                        root.launch();
+                    }
+                    NotificationIcon {
+                        id: rowIcon
+                        rawIcon: Services.Theme.launcherShowIcons ? (modelData.icon ?? modelData.entry?.icon ?? "") : ""
+                        iconSize: 22
+                        anchors {
+                            left: parent.left
+                            leftMargin: 10
+                        }
+                    }
+                    Text {
+                        anchors {
+                            left: rowIcon.right
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            leftMargin: rowIcon.showIcon ? 10 : 0
+                            rightMargin: 10
+                        }
+                        textFormat: Text.RichText
+                        text: (modelData.isCmd ? "> " : "") + FilterUtils.hlName(modelData.name, root.hlQuery())
+                        color: parent.selected ? Services.Theme.accentFg : parent.isHovered ? Services.Theme.fg : Services.Theme.dim
+                        font.family: Services.Theme.font
+                        font.pixelSize: Services.Theme.px12
+                        elide: Text.ElideRight
                     }
                 }
-                Text {
-                    anchors {
-                        left: rowIcon.right
-                        right: parent.right
-                        verticalCenter: parent.verticalCenter
-                        leftMargin: rowIcon.showIcon ? 10 : 0
-                        rightMargin: 10
-                    }
-                    textFormat: Text.RichText
-                    text: (modelData.isCmd ? "> " : "") + FilterUtils.hlName(modelData.name, root.hlQuery())
-                    color: parent.selected ? Services.Theme.accentFg : parent.isHovered ? Services.Theme.fg : Services.Theme.dim
-                    font.family: Services.Theme.font
-                    font.pixelSize: Services.Theme.px12
-                    elide: Text.ElideRight
+            }
+            Text {
+                anchors {
+                    fill: parent
+                    margins: 10
                 }
+                visible: root.entries.length === 0
+                text: root.emptyText
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.WordWrap
+                color: Services.Theme.dim
+                font.family: Services.Theme.font
+                font.pixelSize: Services.Theme.px11
             }
         }
         HintText {
-          id: hint
-          text: "Tab move · Enter launch · > command"
+            id: hint
+            text: "Tab move · Enter launch · > command"
         }
     }
 }

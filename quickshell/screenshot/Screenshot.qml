@@ -617,14 +617,26 @@ Scope {
             border.width: 1
             border.color: Services.Theme.accent
         }
-        Text {
-            x: Math.min(picker.normalized.x, picker.width - 80)
-            y: picker.normalized.y > 26 ? picker.normalized.y - 22 : picker.normalized.y + picker.normalized.height + 4
+        Rectangle {
+            id: sizeBadge
+            readonly property string label: Math.round(picker.normalized.width * root.lastScale) + "x" + Math.round(picker.normalized.height * root.lastScale)
             visible: picker.selecting && picker.normalized.width > 0 && picker.normalized.height > 0
-            text: Math.round(picker.normalized.width * root.lastScale) + "x" + Math.round(picker.normalized.height * root.lastScale)
-            color: Services.Theme.fg
-            font.family: Services.Theme.font
-            font.pixelSize: Services.Theme.px12
+            width: sizeLabel.implicitWidth + 16
+            height: sizeLabel.implicitHeight + 8
+            x: Services.Theme.clamp(picker.normalized.x, 8, Math.max(8, picker.width - width - 8))
+            y: picker.normalized.y - height - 6 >= 8 ? picker.normalized.y - height - 6 : Math.min(picker.normalized.y + picker.normalized.height + 6, Math.max(8, picker.height - height - 8))
+            color: Services.Theme.surface
+            border.width: 1
+            border.color: Services.Theme.border
+            Text {
+                id: sizeLabel
+                anchors.centerIn: parent
+                text: sizeBadge.label
+                color: Services.Theme.fg
+                font.family: Services.Theme.font
+                font.pixelSize: Services.Theme.px11
+                font.weight: Font.Medium
+            }
         }
         Item {
             id: cropBox
@@ -663,17 +675,26 @@ Scope {
                 root.notify("Capture timed out", "Crop image did not load");
             }
         }
-        Text {
+        Rectangle {
             anchors {
                 horizontalCenter: parent.horizontalCenter
                 bottom: parent.bottom
                 bottomMargin: 24
             }
             visible: picker.stillReady && !picker.selecting && picker.pickMode === "area"
-            text: "drag to select · Esc cancels"
-            color: Services.Theme.dim
-            font.family: Services.Theme.font
-            font.pixelSize: Services.Theme.px12
+            width: hintLabel.implicitWidth + 20
+            height: 24
+            color: Services.Theme.surface
+            border.width: 1
+            border.color: Services.Theme.border
+            Text {
+                id: hintLabel
+                anchors.centerIn: parent
+                text: "drag to select · Esc cancels"
+                color: Services.Theme.dim
+                font.family: Services.Theme.font
+                font.pixelSize: Services.Theme.px10
+            }
         }
         Shortcut {
             sequence: "Escape"

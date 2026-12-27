@@ -1,5 +1,6 @@
 {
   "label": "Ember",
+  "type": "dark",
   "ui": {
     "bg": "#1c1b19",
     "surface": "#252422",

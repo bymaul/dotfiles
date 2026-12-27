@@ -48,7 +48,17 @@ Singleton {
     property string surface: root.pick("ui", "surface", "#1c1c24")
     property string hoverBg: root.pick("ui", "overlay", "#252530")
     property string activeBg: root.pick("ui", "overlay", "#252530")
-    property string border: "#26" + root.fg.slice(1)
+    readonly property bool isLight: {
+        const type = String(root.palette?.type ?? "");
+        if (type === "light" || type === "dark")
+            return type === "light";
+        const match = /^#([0-9a-fA-F]{6})$/.exec(String(root.bg ?? ""));
+        if (!match)
+            return false;
+        const n = parseInt(match[1], 16);
+        return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255) > 127.5;
+    }
+    property string border: root.isLight ? root.pick("ui", "border", "#989080") : "#26" + root.fg.slice(1)
     property string fg: root.pick("ui", "fg", "#cdcdcd")
     property string dim: root.pick("ui", "dim", "#878787")
     property string accent: root.pick("ui", "accent", "#aeaed1")
@@ -156,6 +166,7 @@ Singleton {
     property int lowToastTimeout: 3000
     property int criticalToastTimeout: 30000
     property int toastMax: 5
+    property int centerListMaxHeight: 360
     property int toastBodyMaxLines: 3
     property int centerBodyMaxLines: 4
 

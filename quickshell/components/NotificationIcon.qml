@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import Quickshell
+import "../services" as Services
 Item {
     id: root
     required property var rawIcon
@@ -33,7 +34,7 @@ Item {
         anchors.fill: parent
         visible: root.recolorable && root.resolvedSource !== ""
         source: img
-        brightness: 0.6
+        brightness: Services.Theme.isLight ? 0.0 : 0.6
         colorization: root.tint.a > 0 ? 1.0 : 0.0
         colorizationColor: root.tint
     }

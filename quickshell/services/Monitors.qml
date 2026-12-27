@@ -30,7 +30,6 @@ Singleton {
     readonly property string displayModeLabel: monitors.displayMode === "duplicate" ? "Duplicate" : "Extend"
     property bool monitorsReady: false
     property var appliedMonitors: []
-    property string lastApplyMsg: ""
     property var applyQueue: []
     property double lastMonScan: 0
     property bool reloadQueued: false
@@ -89,7 +88,6 @@ Singleton {
         for (const name of pending) {
             if (!monitors.monitorEnabled(name) && !monitors.canDisableMonitor(name)) {
                 monitors.putMonitorCfg(name, {enabled: true});
-                monitors.lastApplyMsg = name + " kept enabled (only display)";
                 Settings.scheduleSave();
             }
             monitors.appliedMonitors = [...monitors.appliedMonitors, name];
@@ -277,15 +275,12 @@ Singleton {
         if (!monitors.validMonitorName(name))
             return;
         const live = monitors.monitorLive(name);
-        if (!force && live && monitors.monitorInSync(name, live)) {
-            monitors.lastApplyMsg = name + " already in sync";
+        if (!force && live && monitors.monitorInSync(name, live))
             return;
-        }
         if (!q && !monitors.appliedMonitors.includes(name))
             monitors.appliedMonitors = [...monitors.appliedMonitors, name];
         if (!monitors.monitorEnabled(name) && !monitors.canDisableMonitor(name)) {
             monitors.putMonitorCfg(name, {enabled: true});
-            monitors.lastApplyMsg = name + " kept enabled (only display)";
             Settings.scheduleSave();
             return;
         }
@@ -506,10 +501,8 @@ Singleton {
         monitors.setMonitorScale(name, U.nextValidScale(d.w, d.h, monitors.monitorScale(name), dir));
     }
     function setMonitorEnabled(name: string, on: bool): void {
-        if (!on && !monitors.canDisableMonitor(name)) {
-            monitors.lastApplyMsg = "Cannot disable " + name + " (only display)";
+        if (!on && !monitors.canDisableMonitor(name))
             return;
-        }
         monitors.putMonitorCfg(name, {enabled: on});
         if (monitors.displayMode === "duplicate") {
             Settings.scheduleSave();
@@ -522,20 +515,16 @@ Singleton {
         const next = mode === "duplicate" ? "duplicate" : "extend";
         if (next === monitors.displayMode)
             return;
-        if (next === "duplicate" && monitors.enabledMonitors().length < 2) {
-            monitors.lastApplyMsg = "Need two displays for duplicate";
+        if (next === "duplicate" && monitors.enabledMonitors().length < 2)
             return;
-        }
         monitors.displayMode = next;
         Settings.scheduleSave();
         monitors.applyConfigReload(monitors.displayModeLabel + " mode");
     }
     function applyConfigReload(label: string): void {
         monitors.reloadLabel = label !== "" ? label : "Display layout";
-        if (monitors.monitorsLuaFile === "") {
-            monitors.lastApplyMsg = "Failed: " + monitors.reloadLabel + " (no config path)";
+        if (monitors.monitorsLuaFile === "")
             return;
-        }
         if (monReload.running) {
             monitors.reloadQueued = true;
             return;
@@ -561,10 +550,8 @@ Singleton {
             return;
         }
         const fulls = U.ratesForMode(monitors.monitorModes(name), resKey);
-        if (fulls.length === 0) {
-            monitors.lastApplyMsg = "No mode for " + resKey + " on " + name;
+        if (fulls.length === 0)
             return;
-        }
         monitors.setMonitorRes(name, fulls[0]);
     }
     function cycleMonitorResolution(name: string, dir: int): void {
@@ -679,13 +666,7 @@ Singleton {
         stderr: StdioCollector {
             id: monReloadErr
         }
-        onExited: exitCode => {
-            const detail = (monReloadErr.text + " " + monReloadOut.text).trim();
-            if (exitCode === 0) {
-                monitors.lastApplyMsg = monReload.jobLabel + " applied";
-            } else {
-                monitors.lastApplyMsg = "Failed: " + monReload.jobLabel + (detail !== "" ? " (" + detail.slice(0, 120) + ")" : "");
-            }
+        onExited: {
             if (monitors.reloadQueued)
                 monitors.runReload();
             else
@@ -712,12 +693,7 @@ Singleton {
                 return;
             }
             applyTimeout.stop();
-            const detail = (monErr.text + " " + monOut.text).trim();
-            const failed = exitCode !== 0;
-            if (!failed) {
-                monitors.lastApplyMsg = monApply.jobLabel + " applied";
-            } else {
-                monitors.lastApplyMsg = "Failed: " + monApply.jobLabel + (detail !== "" ? " (" + detail.slice(0, 120) + ")" : "");
+            if (exitCode !== 0) {
                 const keys = monApply.jobBatch ? String(monApply.jobKey ?? "").split(",").filter(k => k !== "") : [monApply.jobKey];
                 let reverted = false;
                 for (const key of keys) {
@@ -744,7 +720,6 @@ Singleton {
             if (monApply.running) {
                 monApply.running = false;
                 monApply.dropNextExit = true;
-                monitors.lastApplyMsg = "Timed out: " + monApply.jobLabel;
             }
         }
     }

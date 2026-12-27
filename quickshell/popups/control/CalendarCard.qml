@@ -227,7 +227,7 @@ Item {
                     readonly property bool hovered: dayArea.containsMouse
                     width: parent.width / 7
                     height: root.cellHeight
-                    opacity: cell.modelData.inMonth ? 1 : 0.38
+                    opacity: cell.modelData.inMonth ? 1 : (Services.Theme.isLight ? 0.6 : 0.38)
                     Rectangle {
                         anchors {
                             fill: parent

@@ -119,6 +119,7 @@ BasePopup {
     // Layout
     readonly property int tabHeight: 30
     readonly property int notifEmptyHeight: 40
+    readonly property int notifToolbarHeight: 28
     readonly property int maxStackedHeight: Math.max(0, root.anchorScreenHeight - Services.Theme.popupTopGap - Services.Theme.popupMargin - (root.anchorFullscreen ? 0 : Services.Theme.barHeight))
     readonly property int panelMaxHeight: root.maxStackedHeight
     readonly property int authPanelHeight: root.authVisible ? Math.ceil(authPanel.implicitHeight) : 0
@@ -146,14 +147,14 @@ BasePopup {
     }
     readonly property bool hintVisible: root.hintText !== ""
     readonly property int hintHeight: root.hintVisible ? Math.max(12, Math.ceil(hintTextItem.implicitHeight)) : 0
-    readonly property int visibleChildCount: (root.headerVisible ? 1 : 0) + (root.showControlTabs ? 1 : 0) + (root.showSettingsTabs ? 1 : 0) + (root.searchVisible ? 1 : 0) + (root.authVisible ? 1 : 0) + (root.dnsCustomVisible ? 1 : 0) + (root.listVisible ? 1 : 0) + (root.pageErrorVisible ? 1 : 0) + (root.showNotifTab ? 1 : 0) + (root.showCalendarTab ? 1 : 0) + (root.hintVisible ? 1 : 0)
+    readonly property int visibleChildCount: (root.headerVisible ? 1 : 0) + (root.showControlTabs ? 1 : 0) + (root.showSettingsTabs ? 1 : 0) + (root.searchVisible ? 1 : 0) + (root.authVisible ? 1 : 0) + (root.dnsCustomVisible ? 1 : 0) + (root.listVisible ? 1 : 0) + (root.pageErrorVisible ? 1 : 0) + (root.showNotifTab ? 1 : 0) + (root.showNotifTab && root.hasNotifications ? 1 : 0) + (root.showCalendarTab ? 1 : 0) + (root.hintVisible ? 1 : 0)
     readonly property real layoutGaps: Math.max(0, root.visibleChildCount - 1) * Services.Theme.popupSpacing
-    readonly property real layoutFixed: (root.headerVisible ? Services.Theme.rowHeight : 0) + (root.showControlTabs || root.showSettingsTabs ? root.tabHeight : 0) + (root.searchVisible ? Services.Theme.rowHeight : 0) + root.authPanelHeight + root.dnsCustomPanelHeight + root.pageErrorHeight + (root.showNotifTab && !root.hasNotifications ? root.notifEmptyHeight : 0) + (root.showCalendarTab ? calendarCard.fixedHeight : 0) + root.hintHeight
+    readonly property real layoutFixed: (root.headerVisible ? Services.Theme.rowHeight : 0) + (root.showControlTabs || root.showSettingsTabs ? root.tabHeight : 0) + (root.searchVisible ? Services.Theme.rowHeight : 0) + root.authPanelHeight + root.dnsCustomPanelHeight + root.pageErrorHeight + (root.showNotifTab && root.hasNotifications ? root.notifToolbarHeight : 0) + (root.showNotifTab && !root.hasNotifications ? root.notifEmptyHeight : 0) + (root.showCalendarTab ? calendarCard.fixedHeight : 0) + root.hintHeight
     readonly property real availableListHeight: Math.max(0, root.panelMaxHeight - 2 * Services.Theme.popupPadding - root.layoutGaps - root.layoutFixed)
     readonly property real controlNaturalHeight: listColumn.implicitHeight
     readonly property real notifNaturalHeight: root.showNotifs ? notifList.contentHeight : 0
     readonly property real controlListHeight: root.listVisible ? Math.min(root.controlNaturalHeight, Math.max(Services.Theme.rowHeight, root.availableListHeight)) : 0
-    readonly property real notifListHeight: root.showNotifs ? Math.min(root.notifNaturalHeight, Math.max(Services.Theme.rowHeight, root.availableListHeight)) : 0
+    readonly property real notifListHeight: root.showNotifs ? Math.min(root.notifNaturalHeight, Math.max(Services.Theme.rowHeight, Math.min(root.availableListHeight, Services.Theme.centerListMaxHeight))) : 0
     readonly property int listHeight: Math.max(0, Math.round(root.notifListHeight))
     readonly property int panelHeight: Math.ceil(2 * Services.Theme.popupPadding + root.layoutGaps + root.layoutFixed + root.controlListHeight + root.notifListHeight)
     implicitHeight: root.panelHeight
@@ -3485,13 +3486,6 @@ BasePopup {
     }
 
     Connections {
-        target: Services.Monitors
-        function onLastApplyMsgChanged(): void {
-            if (root.preventClose)
-                root.kickBusy();
-        }
-    }
-    Connections {
         target: Services.Dns
         function onBusyChanged(): void {
             if (Services.Dns.busy)
@@ -4002,6 +3996,49 @@ BasePopup {
                             popup: root
                             row: root.mprisRowData
                             width: parent.width
+                        }
+                    }
+                }
+
+                Item {
+                    id: notifToolbar
+                    visible: root.showNotifTab && root.hasNotifications
+                    width: parent.width
+                    height: root.notifToolbarHeight
+
+                    Rectangle {
+                        id: clearAllButton
+                        readonly property bool hovered: clearAllArea.containsMouse && clearAllButton.enabled
+                        anchors {
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                        }
+                        enabled: root.hasNotifications
+                        opacity: clearAllButton.enabled ? 1 : 0.55
+                        width: clearAllLabel.implicitWidth + 16
+                        height: parent.height
+                        color: clearAllButton.hovered ? Services.Theme.hoverBg : Services.Theme.surface
+                        border.width: 1
+                        border.color: clearAllButton.hovered ? Services.Theme.accent : Services.Theme.border
+                        Text {
+                            id: clearAllLabel
+                            anchors.centerIn: parent
+                            text: "Clear all"
+                            color: clearAllButton.enabled ? Services.Theme.fg : Services.Theme.dim
+                            font.family: Services.Theme.font
+                            font.pixelSize: Services.Theme.px11
+                            textFormat: Text.PlainText
+                        }
+                        MouseArea {
+                            id: clearAllArea
+                            anchors.fill: parent
+                            enabled: clearAllButton.enabled
+                            hoverEnabled: true
+                            cursorShape: clearAllButton.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: mouse => {
+                                mouse.accepted = true;
+                                root.clearNotifications();
+                            }
                         }
                     }
                 }
