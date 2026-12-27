@@ -14,7 +14,7 @@ pane_gaps = false
 pane_outer_borders = false
 pane_scrollbars = false
 window_title = "{workspace}: {tab}"
-status_indicators = "symbols"
+status_indicators = "dots"
 
 [keys]
 prefix = "ctrl+s"
