@@ -690,7 +690,7 @@ Scope {
         }
         margins.bottom: 20
         margins.right: Services.Theme.popupMargin
-        implicitWidth: Services.Theme.toastWidth
+        implicitWidth: Services.Theme.popupWidth
         implicitHeight: card.height
         visible: false
         color: Services.Theme.transparent
@@ -765,22 +765,22 @@ Scope {
         Rectangle {
             id: card
             width: chooser.width
-            height: content.height + 16
+            height: content.height + 20
             color: Services.Theme.bg
             border.width: 1
-            border.color: Services.Theme.dim
+            border.color: Services.Theme.border
             Column {
                 id: content
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: parent.top
-                    margins: 8
+                    margins: 10
                 }
-                spacing: 6
+                spacing: 8
                 Row {
                     width: parent.width
-                    height: 20
+                    height: 22
                     spacing: 8
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -789,21 +789,25 @@ Scope {
                         color: Services.Theme.fg
                         font.family: Services.Theme.font
                         font.pixelSize: Services.Theme.px12
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
                     Text {
                         id: kindText
                         anchors.verticalCenter: parent.verticalCenter
                         text: "auto-copy in " + chooser.autoLeft + "s · PNG"
-                        color: Services.Theme.dim
+                        color: chooser.autoLeft <= 3 ? Services.Theme.accent : Services.Theme.dim
                         font.family: Services.Theme.font
                         font.pixelSize: Services.Theme.px10
                     }
                 }
                 Rectangle {
                     width: parent.width
-                    height: 150
+                    height: 160
                     color: Services.Theme.surface
+                    border.width: 1
+                    border.color: Services.Theme.border
+                    clip: true
                     Image {
                         id: preview
                         anchors.fill: parent
@@ -823,13 +827,8 @@ Scope {
                     ]
                     onPicked: action => chooser.choose(action.action)
                 }
-                Text {
-                    width: parent.width
+                HintText {
                     text: "c copy · s save · b save+copy · Esc discard"
-                    color: Services.Theme.dim
-                    font.family: Services.Theme.font
-                    font.pixelSize: Services.Theme.px10
-                    wrapMode: Text.WordWrap
                 }
             }
         }

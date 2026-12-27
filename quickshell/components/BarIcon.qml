@@ -82,16 +82,12 @@ Item {
         visible: false
         grabFocus: false
         anchor.window: root.tipAnchor
-        implicitWidth: tipLabel.implicitWidth + 16
-        implicitHeight: tipLabel.implicitHeight + 12
-        Rectangle {
+        implicitWidth: tipCard.implicitWidth
+        implicitHeight: tipCard.implicitHeight
+        TooltipCard {
+            id: tipCard
             anchors.fill: parent
-            color: Services.Theme.bg
-            border.width: 1
-            border.color: Services.Theme.border
             Text {
-                id: tipLabel
-                anchors.centerIn: parent
                 text: root.tipText
                 color: Services.Theme.fg
                 font.family: Services.Theme.font

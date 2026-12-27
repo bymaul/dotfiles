@@ -386,48 +386,42 @@ PanelWindow {
             visible: false
             grabFocus: false
             anchor.window: root.bar
-            implicitWidth: tipCol.implicitWidth + 16
-            implicitHeight: tipCol.implicitHeight + 12
-            Rectangle {
+            implicitWidth: tipCard.implicitWidth
+            implicitHeight: tipCard.implicitHeight
+            TooltipCard {
+                id: tipCard
                 anchors.fill: parent
-                color: Services.Theme.bg
-                border.width: 1
-                border.color: Services.Theme.border
-                Column {
-                    id: tipCol
-                    anchors.centerIn: parent
-                    spacing: 2
-                    Text {
-                        text: "CPU  " + Services.Perf.cpuUsage + "% · " + root.fmtTemp(Services.Perf.cpuTemp)
-                        color: Services.Theme.fg
-                        font.family: Services.Theme.font
-                        font.pixelSize: Services.Theme.px11
-                    }
-                    Text {
-                        text: Services.Perf.memTotal > 0 ? "MEM  " + Services.Perf.memUsed.toFixed(1) + " / " + Services.Perf.memTotal.toFixed(1) + "G (" + Services.Perf.memPct + "%)" : "MEM  --"
-                        color: Services.Theme.fg
-                        font.family: Services.Theme.font
-                        font.pixelSize: Services.Theme.px11
-                    }
-                    Text {
-                        text: "GPU  " + root.fmtTemp(Services.Perf.gpuTemp)
-                        color: Services.Theme.fg
-                        font.family: Services.Theme.font
-                        font.pixelSize: Services.Theme.px11
-                    }
-                    Text {
-                        text: "FAN  CPU " + root.fmtFan(Services.Perf.cpuFan) + " · GPU " + root.fmtFan(Services.Perf.gpuFan)
-                        color: Services.Theme.fg
-                        font.family: Services.Theme.font
-                        font.pixelSize: Services.Theme.px11
-                    }
-                    Text {
-                        visible: Services.Power.asusAvailable
-                        text: "Profile  " + Services.Power.asusProfileLabel
-                        color: Services.Theme.dim
-                        font.family: Services.Theme.font
-                        font.pixelSize: Services.Theme.px11
-                    }
+                spacing: 2
+                Text {
+                    text: "CPU  " + Services.Perf.cpuUsage + "% · " + root.fmtTemp(Services.Perf.cpuTemp)
+                    color: Services.Theme.fg
+                    font.family: Services.Theme.font
+                    font.pixelSize: Services.Theme.px11
+                }
+                Text {
+                    text: Services.Perf.memTotal > 0 ? "MEM  " + Services.Perf.memUsed.toFixed(1) + " / " + Services.Perf.memTotal.toFixed(1) + "G (" + Services.Perf.memPct + "%)" : "MEM  --"
+                    color: Services.Theme.fg
+                    font.family: Services.Theme.font
+                    font.pixelSize: Services.Theme.px11
+                }
+                Text {
+                    text: "GPU  " + root.fmtTemp(Services.Perf.gpuTemp)
+                    color: Services.Theme.fg
+                    font.family: Services.Theme.font
+                    font.pixelSize: Services.Theme.px11
+                }
+                Text {
+                    text: "FAN  CPU " + root.fmtFan(Services.Perf.cpuFan) + " · GPU " + root.fmtFan(Services.Perf.gpuFan)
+                    color: Services.Theme.fg
+                    font.family: Services.Theme.font
+                    font.pixelSize: Services.Theme.px11
+                }
+                Text {
+                    visible: Services.Power.asusAvailable
+                    text: "Profile  " + Services.Power.asusProfileLabel
+                    color: Services.Theme.dim
+                    font.family: Services.Theme.font
+                    font.pixelSize: Services.Theme.px11
                 }
             }
         }
