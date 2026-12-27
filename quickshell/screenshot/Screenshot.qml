@@ -39,17 +39,30 @@ Scope {
     property bool busyAction: false
     property real lastScale: 1
     property bool dirsReady: false
-    property int stillAttempts: 0
     property int captureSeq: 0
     property int stillGeneration: 0
     property bool probeActive: false
     property bool probeWaiting: false
     property int probeSeq: 0
     property int probeToken: 0
+    property rect lastRegion: Qt.rect(0, 0, 0, 0)
+    property string lastRegionMonitor: ""
+    property string lastSaveBase: ""
+    property int lastSaveSeq: 0
     readonly property bool pickerActive: picker.visible || chooser.visible
     readonly property bool pickerCovered: (picker.visible && picker.stillReady) || chooser.visible
     function stamp(): string {
         return Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss-zzz") + "-" + (root.captureSeq++) + "-" + Math.floor(Math.random() * 1000000);
+    }
+    function saveName(): string {
+        const base = "screenshot-" + Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss");
+        if (base === root.lastSaveBase) {
+            root.lastSaveSeq += 1;
+        } else {
+            root.lastSaveBase = base;
+            root.lastSaveSeq = 0;
+        }
+        return base + (root.lastSaveSeq > 0 ? "-" + (root.lastSaveSeq + 1) : "") + ".png";
     }
     function removePath(path: string): void {
         if (path !== "")
@@ -73,8 +86,6 @@ Scope {
     function cancelFlow(): void {
         restartTimer.stop();
         probeStartTimer.stop();
-        captureTimeout.stop();
-        stillRetry.stop();
         winTimeout.stop();
         root.probeWaiting = false;
         root.probeToken = 0;
@@ -82,8 +93,6 @@ Scope {
         if (root.probeActive && winProbe.running)
             winProbe.running = false;
         root.stillGeneration += 1;
-        captureView.captureSource = null;
-        captureWin.visible = false;
         if (picker.visible)
             picker.close();
         if (chooser.visible)
@@ -102,7 +111,7 @@ Scope {
             root.notify("Screenshot unavailable", "No private runtime directory");
             return;
         }
-        const active = captureWin.visible || pickerActive || root.probeActive || root.probeWaiting || probeStartTimer.running || restartTimer.running;
+        const active = grabProc.running || pickerActive || root.probeActive || root.probeWaiting || probeStartTimer.running || restartTimer.running;
         if (active)
             root.cancelFlow();
         root.pendingMode = m === "" ? "full" : m;
@@ -117,6 +126,10 @@ Scope {
     function startPending(): void {
         if (root.pendingMode === "")
             return;
+        if (grabProc.running) {
+            restartTimer.restart();
+            return;
+        }
         if (root.pendingMode === "window") {
             if (root.probeActive || root.probeWaiting) {
                 root.probeWaiting = true;
@@ -140,7 +153,23 @@ Scope {
         root.winResolved = false;
         root.probeSeq += 1;
         root.probeToken = root.probeSeq;
-        winProbe.command = ["sh", "-c", "W=$(hyprctl activewindow -j 2>/dev/null); M=$(hyprctl monitors -j 2>/dev/null); [ -n \"$M\" ] && [ -n \"$W\" ] && O=$(printf \"%s\\\\n%s\" \"$M\" \"$W\" | jq -r -s '.[1] as $w | select($w.address != null and $w.address != \"\") | (.[0] | ([.[] | select(.id == ($w.monitor // -1))][0] // ([.[] | select(.focused == true)][0]))) as $m | select($m != null) | \"\\($m.x) \\($m.y) \\($w.at[0]) \\($w.at[1]) \\($w.size[0]) \\($w.size[1])\"' 2>/dev/null) && [ -n \"$O\" ] && printf \"%s\\\\n%s\\\\n\" \"$1\" \"$O\"", "qs", String(root.probeToken)];
+        winProbe.command = ["sh", "-c", `
+W=$(hyprctl activewindow -j 2>/dev/null || true)
+M=$(hyprctl monitors -j 2>/dev/null || true)
+C=$(hyprctl clients -j 2>/dev/null || true)
+[ -n "$W" ] && [ -n "$M" ] && [ -n "$C" ] || exit 1
+printf '%s\\n%s\\n%s\\n' "$M" "$W" "$C" | jq -r -s --arg tok "$1" '
+  .[0] as $mons | .[1] as $active | .[2] as $clients
+  | ($mons | ([.[] | select(.focused == true)][0] // .[0])) as $mon
+  | select($mon != null)
+  | ($clients
+      | map(select(.mapped != false and .hidden != true and .monitor == $mon.id and .workspace.id == $mon.activeWorkspace.id and .size[0] > 0 and .size[1] > 0))
+      | sort_by(.focusHistoryID // 999999)
+      | map({address: (.address // ""), x: (.at[0] - $mon.x), y: (.at[1] - $mon.y), w: .size[0], h: .size[1]})
+    ) as $wins
+  | select(($wins | length) > 0)
+  | {token: ($tok | tonumber), active: ($active.address // ""), windows: $wins}
+'`, "qs", String(root.probeToken)];
         winProbe.running = true;
         winTimeout.restart();
     }
@@ -176,61 +205,13 @@ Scope {
         Services.Notifs.notify({app: "screenshot", summary: summary, body: body, timeout: 5000});
     }
     function failCapture(body: string): void {
-        captureTimeout.stop();
         root.notify("Capture failed", body);
         root.pendingMode = "";
         root.snapScreen = null;
-        captureView.captureSource = null;
-        captureWin.visible = false;
         if (picker.visible)
             picker.close();
         else
             root.cleanupTmp();
-    }
-    function tryStill(): void {
-        if (!captureWin.visible)
-            return;
-        const src = captureView.sourceSize;
-        const w = root.snapScreen?.width ?? root.targetScreen?.width ?? 0;
-        if (src.width > 0 && w > 0)
-            root.lastScale = src.width / w;
-        const gen = root.stillGeneration;
-        captureView.grabToImage(result => {
-            if (gen !== root.stillGeneration)
-                return;
-            if (!result) {
-                if (root.stillAttempts < 6 && captureWin.visible) {
-                    root.stillAttempts += 1;
-                    stillRetry.restart();
-                    return;
-                }
-                root.failCapture("Empty frame");
-                return;
-            }
-            captureTimeout.stop();
-            if (!result.saveToFile(root.tmpFile)) {
-                root.pendingMode = "";
-                captureView.captureSource = null;
-                captureWin.visible = false;
-                if (picker.visible)
-                    picker.close();
-                else
-                    root.cleanupTmp();
-                return;
-            }
-            const mode = root.pendingMode;
-            root.pendingMode = "";
-            captureView.captureSource = null;
-            captureWin.visible = false;
-            if (mode === "full") {
-                const file = root.tmpFile;
-                root.tmpFile = "";
-                root.showChooser(file);
-                return;
-            }
-            still.source = "file://" + root.tmpFile;
-            picker.stillReady = true;
-        });
     }
     Process {
         id: mkdir
@@ -306,13 +287,55 @@ Scope {
     function freezeStill(): void {
         root.stillGeneration += 1;
         root.tmpFile = root.runtimeDir + "/qs-screenshot-" + root.stamp() + ".png";
-        captureView.captureSource = root.snapScreen ?? root.targetScreen;
-        if (!captureView.captureSource) {
-            root.cleanupTmp();
+        const screen = root.snapScreen ?? root.targetScreen;
+        const name = screen && screen.name ? String(screen.name) : "";
+        if (name === "" || root.tmpFile === "") {
+            root.failCapture("No focused monitor");
             return;
         }
-        captureWin.visible = true;
-        captureTimeout.start();
+        grabProc.generation = root.stillGeneration;
+        grabProc.outputFile = root.tmpFile;
+        grabProc.command = ["timeout", "10", "sh", "-c", `
+OUT=$2
+NHW=$(hyprctl getoption cursor:no_hardware_cursors -j 2>/dev/null | jq -r '.int // 0')
+[ -n "$NHW" ] || NHW=0
+restore() { hyprctl eval "hl.config({ cursor = { no_hardware_cursors = $NHW } })" >/dev/null 2>&1 || true; }
+trap restore EXIT
+trap 'restore; exit 124' INT TERM HUP
+hyprctl eval 'hl.config({ cursor = { no_hardware_cursors = 0 } })' >/dev/null 2>&1 || true
+sleep 0.15
+grim -o "$1" "$OUT"
+`, "qs", name, root.tmpFile];
+        grabProc.running = true;
+    }
+    Process {
+        id: grabProc
+        property int generation: 0
+        property string outputFile: ""
+        onExited: exitCode => {
+            if (root.stillGeneration !== grabProc.generation) {
+                root.removePath(grabProc.outputFile);
+                return;
+            }
+            if (exitCode !== 0) {
+                root.failCapture("Capture failed");
+                return;
+            }
+            const mode = root.pendingMode;
+            root.pendingMode = "";
+            if (mode === "full") {
+                const file = root.tmpFile;
+                root.tmpFile = "";
+                root.showChooser(file);
+                return;
+            }
+            if (root.tmpFile === "") {
+                root.failCapture("Empty frame");
+                return;
+            }
+            still.source = "file://" + root.tmpFile;
+            picker.stillReady = true;
+        }
     }
     function failWindowProbe(): void {
         winTimeout.stop();
@@ -331,14 +354,34 @@ Scope {
             onStreamFinished: {
                 if (root.probeToken === 0)
                     return;
-                const m = text.trim().match(/^(\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)$/);
-                if (!m || parseInt(m[1]) !== root.probeToken)
+                let data = null;
+                try {
+                    const raw = text.trim();
+                    if (raw === "")
+                        return;
+                    data = JSON.parse(raw);
+                } catch (_) {
+                    return;
+                }
+                if (!data || Number(data.token) !== root.probeToken || !Array.isArray(data.windows) || data.windows.length === 0)
+                    return;
+                const wins = [];
+                for (const w of data.windows) {
+                    if (!w || typeof w !== "object")
+                        continue;
+                    const x = Number(w.x), y = Number(w.y), width = Number(w.w), height = Number(w.h);
+                    if (!isFinite(x) || !isFinite(y) || !isFinite(width) || !isFinite(height) || width <= 0 || height <= 0)
+                        continue;
+                    wins.push({address: String(w.address ?? ""), x: x, y: y, w: width, h: height});
+                }
+                if (wins.length === 0)
                     return;
                 winTimeout.stop();
                 root.probeToken = 0;
                 root.winResolved = true;
-                const mx = parseInt(m[2]), my = parseInt(m[3]);
-                picker.winRect = Qt.rect(parseInt(m[4]) - mx, parseInt(m[5]) - my, parseInt(m[6]), parseInt(m[7]));
+                picker.singleCapture = wins.length === 1;
+                picker.windowActive = String(data.active ?? "");
+                picker.windowRects = wins;
                 picker.pickMode = "window";
                 picker.visible = true;
             }
@@ -376,43 +419,6 @@ Scope {
         }
     }
     PanelWindow {
-        id: captureWin
-        anchors {
-            top: true
-            bottom: true
-            left: true
-            right: true
-        }
-        screen: root.snapScreen ?? root.targetScreen
-        exclusiveZone: -1
-        visible: false
-        color: Services.Theme.transparent
-        ScreencopyView {
-            id: captureView
-            anchors.fill: parent
-            live: false
-            paintCursor: false
-            onHasContentChanged: {
-                if (hasContent) {
-                    root.stillAttempts = 0;
-                    root.tryStill();
-                }
-            }
-        }
-        Timer {
-            id: stillRetry
-            interval: 50
-            repeat: false
-            onTriggered: root.tryStill()
-        }
-        Timer {
-            id: captureTimeout
-            interval: 5000
-            repeat: false
-            onTriggered: root.failCapture("Timed out")
-        }
-    }
-    PanelWindow {
         id: picker
         anchors {
             top: true
@@ -432,20 +438,29 @@ Scope {
         property int cropGeneration: 0
         property string cropFile: ""
         property string pickMode: "area"
-        property rect winRect: Qt.rect(0, 0, 0, 0)
+        property bool singleCapture: false
+        property var windowRects: []
+        property string windowActive: ""
+        property int hoverIndex: -1
         property real startX: 0
         property real startY: 0
         property rect selection: Qt.rect(0, 0, 0, 0)
         property bool selecting: false
+        readonly property bool overlayVisible: picker.stillReady && !picker.singleCapture
+        readonly property bool windowNavReady: picker.visible && picker.stillReady && picker.pickMode === "window"
         readonly property rect normalized: {
             const s = picker.selection;
             return Qt.rect(Math.min(s.x, s.x + s.width), Math.min(s.y, s.y + s.height), Math.abs(s.width), Math.abs(s.height));
         }
         onStillReadyChanged: {
-            if (stillReady && pickMode === "window") {
-                picker.selection = Qt.rect(picker.winRect.x, picker.winRect.y, picker.winRect.width, picker.winRect.height);
+            if (!stillReady || pickMode !== "window")
+                return;
+            if (picker.singleCapture && picker.windowRects.length === 1) {
+                picker.selectWindow(0);
                 picker.acceptSelection();
+                return;
             }
+            picker.hoverInitial();
         }
         onVisibleChanged: {
             if (visible) {
@@ -461,6 +476,10 @@ Scope {
                 cropFile = "";
                 selecting = false;
                 selection = Qt.rect(0, 0, 0, 0);
+                singleCapture = false;
+                windowRects = [];
+                windowActive = "";
+                hoverIndex = -1;
                 still.source = "";
                 root.pendingMode = "";
                 root.snapScreen = null;
@@ -482,6 +501,88 @@ Scope {
         function close(): void {
             picker.visible = false;
         }
+        function selectWindow(index): void {
+            picker.hoverIndex = index;
+            if (index >= 0 && index < picker.windowRects.length) {
+                const w = picker.windowRects[index];
+                picker.selection = Qt.rect(w.x, w.y, w.w, w.h);
+            } else {
+                picker.selection = Qt.rect(0, 0, 0, 0);
+            }
+        }
+        function hoverInitial(): void {
+            let idx = picker.windowRects.findIndex(w => w.address !== "" && w.address === picker.windowActive);
+            if (idx < 0 && picker.windowRects.length > 0)
+                idx = 0;
+            picker.selectWindow(idx);
+        }
+        function hoverAt(px: real, py: real): void {
+            const idx = picker.windowRects.findIndex(w => px >= w.x && py >= w.y && px < w.x + w.w && py < w.y + w.h);
+            if (idx !== picker.hoverIndex)
+                picker.selectWindow(idx);
+        }
+        function moveWindow(dir: string): void {
+            if (picker.pickMode !== "window" || picker.windowRects.length === 0)
+                return;
+            const cur = picker.hoverIndex;
+            if (cur < 0 || cur >= picker.windowRects.length) {
+                picker.hoverInitial();
+                return;
+            }
+            const steps = {
+                left: {x: -1, y: 0},
+                right: {x: 1, y: 0},
+                up: {x: 0, y: -1},
+                down: {x: 0, y: 1}
+            };
+            const step = steps[dir];
+            if (!step)
+                return;
+            const from = picker.windowRects[cur];
+            const fx = from.x + from.w / 2;
+            const fy = from.y + from.h / 2;
+            let best = -1;
+            let bestScore = Infinity;
+            for (let i = 0; i < picker.windowRects.length; i++) {
+                if (i === cur)
+                    continue;
+                const w = picker.windowRects[i];
+                const dx = (w.x + w.w / 2) - fx;
+                const dy = (w.y + w.h / 2) - fy;
+                const along = dx * step.x + dy * step.y;
+                if (along <= 1)
+                    continue;
+                const ortho = Math.abs(dx * step.y - dy * step.x);
+                const score = along + ortho * 2;
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = i;
+                }
+            }
+            if (best >= 0)
+                picker.selectWindow(best);
+        }
+        function cycleWindow(dir: int): void {
+            if (picker.pickMode !== "window" || picker.windowRects.length === 0)
+                return;
+            const n = picker.windowRects.length;
+            const cur = picker.hoverIndex;
+            const next = cur < 0 ? 0 : (cur + dir + n) % n;
+            picker.selectWindow(next);
+        }
+        function acceptFull(): void {
+            if (picker.width < 4 || picker.height < 4)
+                return;
+            picker.selection = Qt.rect(0, 0, picker.width, picker.height);
+            picker.acceptSelection();
+        }
+        function restoreLastRegion(): void {
+            const mon = String(root.snapScreen?.name ?? "");
+            if (picker.pickMode !== "area" || root.lastRegion.width < 4 || root.lastRegion.height < 4 || root.lastRegionMonitor !== mon)
+                return;
+            picker.selection = Qt.rect(root.lastRegion.x, root.lastRegion.y, root.lastRegion.width, root.lastRegion.height);
+            picker.acceptSelection();
+        }
         function acceptSelection(): void {
             const n = picker.normalized;
             const x1 = Services.Theme.clamp(n.x, 0, picker.width);
@@ -490,8 +591,15 @@ Scope {
             const y2 = Services.Theme.clamp(n.y + n.height, 0, picker.height);
             const r = Qt.rect(x1, y1, Math.max(0, x2 - x1), Math.max(0, y2 - y1));
             if (r.width < 4 || r.height < 4) {
-                picker.close();
+                if (picker.pickMode === "area")
+                    picker.acceptFull();
+                else
+                    picker.close();
                 return;
+            }
+            if (picker.pickMode === "area") {
+                root.lastRegion = Qt.rect(r.x, r.y, r.width, r.height);
+                root.lastRegionMonitor = String(root.snapScreen?.name ?? "");
             }
             picker.cropGeneration += 1;
             picker.cropFile = root.runtimeDir + "/qs-screenshot-crop-" + root.stamp() + ".png";
@@ -516,7 +624,7 @@ Scope {
             picker.cropArmed = false;
             cropGrab.stop();
             const r = picker.normalized;
-            const k = root.lastScale;
+            const k = still.implicitWidth > 0 && picker.width > 0 ? still.implicitWidth / picker.width : root.lastScale;
             const file = picker.cropFile;
             const gen = picker.cropGeneration;
             cropBox.grabToImage(result => {
@@ -544,7 +652,11 @@ Scope {
             fillMode: Image.Stretch
             cache: false
             asynchronous: true
-            visible: picker.stillReady
+            visible: picker.overlayVisible
+            onStatusChanged: {
+                if (status === Image.Ready && picker.width > 0 && implicitWidth > 0)
+                    root.lastScale = implicitWidth / picker.width;
+            }
         }
         readonly property real dimOpacity: 0.75
         Rectangle {
@@ -554,7 +666,7 @@ Scope {
             height: Math.max(0, picker.normalized.y)
             color: Services.Theme.bg
             opacity: picker.dimOpacity
-            visible: picker.stillReady
+            visible: picker.overlayVisible
         }
         Rectangle {
             x: 0
@@ -563,7 +675,7 @@ Scope {
             height: Math.max(0, picker.height - (picker.normalized.y + picker.normalized.height))
             color: Services.Theme.bg
             opacity: picker.dimOpacity
-            visible: picker.stillReady
+            visible: picker.overlayVisible
         }
         Rectangle {
             x: 0
@@ -572,7 +684,7 @@ Scope {
             height: Math.max(0, picker.normalized.height)
             color: Services.Theme.bg
             opacity: picker.dimOpacity
-            visible: picker.stillReady
+            visible: picker.overlayVisible
         }
         Rectangle {
             x: picker.normalized.x + picker.normalized.width
@@ -581,25 +693,39 @@ Scope {
             height: Math.max(0, picker.normalized.height)
             color: Services.Theme.bg
             opacity: picker.dimOpacity
-            visible: picker.stillReady
+            visible: picker.overlayVisible
         }
         MouseArea {
             anchors.fill: parent
-            enabled: picker.stillReady && picker.pickMode === "area"
-            hoverEnabled: picker.pickMode === "area"
+            enabled: picker.overlayVisible
+            hoverEnabled: picker.pickMode === "area" || picker.pickMode === "window"
             cursorShape: picker.pickMode === "area" ? Qt.CrossCursor : Qt.ArrowCursor
             acceptedButtons: Qt.LeftButton
             onPressed: mouse => {
+                if (picker.pickMode !== "area")
+                    return;
                 picker.startX = mouse.x;
                 picker.startY = mouse.y;
                 picker.selection = Qt.rect(mouse.x, mouse.y, 0, 0);
                 picker.selecting = true;
             }
             onPositionChanged: mouse => {
+                if (picker.pickMode === "window") {
+                    picker.hoverAt(mouse.x, mouse.y);
+                    return;
+                }
                 if (picker.selecting)
                     picker.selection = Qt.rect(picker.startX, picker.startY, mouse.x - picker.startX, mouse.y - picker.startY);
             }
             onReleased: mouse => {
+                if (picker.pickMode === "window") {
+                    picker.hoverAt(mouse.x, mouse.y);
+                    if (picker.hoverIndex >= 0)
+                        picker.acceptSelection();
+                    else
+                        picker.close();
+                    return;
+                }
                 if (!picker.selecting)
                     return;
                 picker.selecting = false;
@@ -612,7 +738,7 @@ Scope {
             y: picker.normalized.y
             width: picker.normalized.width
             height: picker.normalized.height
-            visible: picker.selecting || (picker.stillReady && picker.normalized.width > 0)
+            visible: picker.overlayVisible && (picker.selecting || picker.normalized.width > 0)
             color: Services.Theme.transparent
             border.width: 1
             border.color: Services.Theme.accent
@@ -620,7 +746,7 @@ Scope {
         Rectangle {
             id: sizeBadge
             readonly property string label: Math.round(picker.normalized.width * root.lastScale) + "x" + Math.round(picker.normalized.height * root.lastScale)
-            visible: picker.selecting && picker.normalized.width > 0 && picker.normalized.height > 0
+            visible: picker.overlayVisible && (picker.selecting || picker.pickMode === "window") && picker.normalized.width > 0 && picker.normalized.height > 0
             width: sizeLabel.implicitWidth + 16
             height: sizeLabel.implicitHeight + 8
             x: Services.Theme.clamp(picker.normalized.x, 8, Math.max(8, picker.width - width - 8))
@@ -681,7 +807,7 @@ Scope {
                 bottom: parent.bottom
                 bottomMargin: 24
             }
-            visible: picker.stillReady && !picker.selecting && picker.pickMode === "area"
+            visible: picker.overlayVisible && !picker.selecting && (picker.pickMode === "area" || picker.pickMode === "window")
             width: hintLabel.implicitWidth + 20
             height: 24
             color: Services.Theme.surface
@@ -690,11 +816,58 @@ Scope {
             Text {
                 id: hintLabel
                 anchors.centerIn: parent
-                text: "drag to select · Esc cancels"
+                text: picker.pickMode === "window" ? "hjkl select · Enter capture · Esc cancels" : "drag to select · click/Enter full · r last · Esc cancels"
                 color: Services.Theme.dim
                 font.family: Services.Theme.font
                 font.pixelSize: Services.Theme.px10
             }
+        }
+        Shortcut {
+            sequences: ["h", "Left"]
+            enabled: picker.windowNavReady
+            onActivated: picker.moveWindow("left")
+        }
+        Shortcut {
+            sequences: ["l", "Right"]
+            enabled: picker.windowNavReady
+            onActivated: picker.moveWindow("right")
+        }
+        Shortcut {
+            sequences: ["k", "Up"]
+            enabled: picker.windowNavReady
+            onActivated: picker.moveWindow("up")
+        }
+        Shortcut {
+            sequences: ["j", "Down"]
+            enabled: picker.windowNavReady
+            onActivated: picker.moveWindow("down")
+        }
+        Shortcut {
+            sequence: "Tab"
+            enabled: picker.windowNavReady
+            onActivated: picker.cycleWindow(1)
+        }
+        Shortcut {
+            sequence: "Shift+Tab"
+            enabled: picker.windowNavReady
+            onActivated: picker.cycleWindow(-1)
+        }
+        Shortcut {
+            sequence: "Return"
+            autoRepeat: false
+            enabled: picker.visible && picker.stillReady
+            onActivated: {
+                if (picker.pickMode === "window")
+                    picker.acceptSelection();
+                else
+                    picker.acceptFull();
+            }
+        }
+        Shortcut {
+            sequence: "r"
+            autoRepeat: false
+            enabled: picker.visible && picker.stillReady && picker.pickMode === "area"
+            onActivated: picker.restoreLastRegion()
         }
         Shortcut {
             sequence: "Escape"
@@ -776,7 +949,7 @@ Scope {
                 root.copySource = root.shotTmp;
                 root.startCopy();
             } else {
-                root.saveFile = root.shotDir + "/" + root.stamp() + ".png";
+                root.saveFile = root.shotDir + "/" + root.saveName();
                 root.saveAlsoCopy = action === "both";
                 saveProc.command = ["timeout", "10", "cp", "--", root.shotTmp, root.saveFile];
                 saveProc.running = true;

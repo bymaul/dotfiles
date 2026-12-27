@@ -307,7 +307,7 @@ missing=0
 for bin in hyprctl quickshell foot nvim herdr zsh starship lazygit \
            yazi eza bat fd btop wl-copy wl-paste cliphist jq \
            brightnessctl hyprsunset notify-send pipewire fastfetch upower loginctl \
-           gpu-screen-recorder; do
+           grim gpu-screen-recorder; do
     command -v "$bin" >/dev/null 2>&1 || { printf '  \033[1;31m%s\033[0m missing\n' "$bin"; missing=1; }
 done
 [ "$missing" -eq 0 ] || warn "some requirements are missing - see README.md (pkglist.txt)"
