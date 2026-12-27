@@ -76,10 +76,16 @@ Rectangle {
         hoverEnabled: true
         onClicked: mouse => {
             mouse.accepted = true;
-            const internal = card.notification?.qsInternal === true;
-            Services.Notifs.hideToast(card.notification);
-            if (!internal)
+            const n = card.notification;
+            const internal = n?.qsInternal === true;
+            Services.Notifs.hideToast(n);
+            if (!internal) {
                 card.bar.popupManager.openNotificationsFocus();
+                return;
+            }
+            try {
+                Services.Notifs.activateDefault(n);
+            } catch (_) {}
         }
     }
     Timer {

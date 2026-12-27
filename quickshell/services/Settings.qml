@@ -52,6 +52,7 @@ Singleton {
     property string lidCloseAction: "suspend"
     property string powerProfileOnBattery: "keep"
     property string colorscheme: "vague"
+    property string recordAudio: "desktop"
 
     property bool loaded: false
 
@@ -75,6 +76,7 @@ Singleton {
             lidCloseAction: settings.lidCloseAction,
             powerProfileOnBattery: settings.powerProfileOnBattery,
             colorscheme: Theme.paletteReady ? Theme.activeScheme : settings.colorscheme,
+            recordAudio: settings.recordAudio,
             mainMonitor: Monitors.mainMonitor,
             displayMode: Monitors.displayMode,
             monitorConfigs: Monitors.monitorConfigs
@@ -98,6 +100,7 @@ Singleton {
         settings.lidCloseAction = U.pickOpt(obj.lidCloseAction, "suspend", U.lidOptions());
         settings.powerProfileOnBattery = U.pickOpt(obj.powerProfileOnBattery, "keep", U.profileOptions());
         settings.colorscheme = U.pickStr(obj.colorscheme, "vague");
+        settings.recordAudio = U.pickOpt(obj.recordAudio, "desktop", U.recordAudioOptions());
         Monitors.applyLoaded(obj);
         settings.enforceIdleOrder();
     }
@@ -215,6 +218,12 @@ Singleton {
         if (!U.profileOptions().includes(v))
             return;
         settings.powerProfileOnBattery = v;
+        settings.scheduleSave();
+    }
+    function setRecordAudio(v: string): void {
+        if (!U.recordAudioOptions().includes(v) || settings.recordAudio === v)
+            return;
+        settings.recordAudio = v;
         settings.scheduleSave();
     }
     property bool idleDirty: false

@@ -810,6 +810,22 @@ BasePopup {
             available: true,
             keywords: "night light bluelight blue light warm color"
         });
+        const recorder = root.bar?.recorderTool ?? null;
+        const recording = recorder?.recording === true;
+        rows.push({
+            key: "recording",
+            kind: "recording",
+            style: "toggle",
+            group: "Modes",
+            glyph: "",
+            label: "Screen recording",
+            value: recording ? "Recording" : "Off",
+            switchOn: recording,
+            active: recording,
+            trailing: "switch",
+            available: recorder != null,
+            keywords: "screen record recording capture video"
+        });
         const profile = root.profileDisplay();
         rows.push({
             key: "profile",
@@ -2504,10 +2520,25 @@ BasePopup {
         } else if (kind === "bluelight") {
             if (Services.Modes.bluelightActive !== on)
                 Services.Modes.setBluelight(on);
+        } else if (kind === "recording") {
+            const recorder = root.bar?.recorderTool;
+            if (recorder && on !== recorder.recording)
+                root.toggleRecording(recorder);
         } else if (kind === "set-natural-scroll") {
             if (Services.Settings.naturalScroll !== on)
                 Services.Settings.setNaturalScroll(on);
         }
+    }
+    function toggleRecording(recorder): void {
+        if (!recorder || recorder.stopping)
+            return;
+        if (recorder.recording) {
+            recorder.stop();
+            return;
+        }
+        if (root.visible)
+            root.close();
+        recorder.startDeferred(Services.Settings.recordAudio);
     }
     function adjustRow(row: var, dir: int): void {
         if (!row)
@@ -2524,6 +2555,7 @@ BasePopup {
         case "caffeine":
         case "dnd":
         case "bluelight":
+        case "recording":
             root.setToggleValue(row.kind, dir > 0);
             break;
         case "profile":
@@ -2709,6 +2741,9 @@ BasePopup {
             return;
         case "bluelight":
             Services.Modes.toggleBluelight();
+            return;
+        case "recording":
+            root.toggleRecording(root.bar?.recorderTool);
             return;
         case "profile":
             root.cycleProfile(1);

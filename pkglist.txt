@@ -22,6 +22,7 @@ pipewire
 xdg-desktop-portal-gtk
 brightnessctl
 upower
+gpu-screen-recorder
 libnotify
 wl-clipboard
 cliphist

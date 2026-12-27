@@ -13,6 +13,7 @@ PanelWindow {
     required property var lockContext
     required property var sessionLock
     required property var screenshotTool
+    required property var recorderTool
 
     anchors {
         top: true
@@ -138,8 +139,28 @@ PanelWindow {
         }
         screenshotTool.capture(m === "" ? "full" : m);
     }
+    function record(action: string): void {
+        const a = typeof action === "string" ? action : "";
+        if (a === "toggle")
+            recorderTool.toggle();
+        else if (a === "stop")
+            recorderTool.stop();
+        else if (a === "menu")
+            recorderTool.openMenu();
+        else
+            console.warn("quickshell: rejecting invalid recording action: " + a.slice(0, 32));
+    }
     function unlocked(): bool {
         return !(bar.sessionLock && bar.sessionLock.locked === true);
+    }
+    function fmtDuration(sec): string {
+        const s = Math.max(0, Number(sec) || 0);
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const r = s % 60;
+        const mm = (m < 10 ? "0" : "") + m;
+        const ss = (r < 10 ? "0" : "") + r;
+        return h > 0 ? h + ":" + mm + ":" + ss : mm + ":" + ss;
     }
 
     Connections {
@@ -249,7 +270,7 @@ PanelWindow {
 
     component DepCheck: Process {
         id: root
-        command: ["timeout", "5", "sh", "-c", "for b in cliphist wl-copy hyprctl jq brightnessctl notify-send systemd-inhibit hypridle upower loginctl systemctl qs btop nmcli bluetoothctl rfkill gtk-launch xdg-open hyprsunset timeout faillock; do command -v \"$b\" >/dev/null || printf '%s\\n' \"$b\"; done"]
+        command: ["timeout", "5", "sh", "-c", "for b in cliphist wl-copy hyprctl jq brightnessctl notify-send systemd-inhibit hypridle upower loginctl systemctl qs btop nmcli bluetoothctl rfkill gtk-launch xdg-open hyprsunset gpu-screen-recorder timeout faillock; do command -v \"$b\" >/dev/null || printf '%s\\n' \"$b\"; done"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const missing = text.trim().split("\n").filter(s => s !== "");
@@ -444,6 +465,16 @@ PanelWindow {
         Row {
             id: row
             spacing: Services.Theme.groupSpacing
+            BarIcon {
+                visible: root.bar.recorderTool?.recording === true
+                glyph: "●"
+                glyphColor: Services.Theme.danger
+                suffix: root.bar.fmtDuration(root.bar.recorderTool?.elapsed ?? 0)
+                suffixColor: Services.Theme.fg
+                tipText: "Recording " + root.bar.fmtDuration(root.bar.recorderTool?.elapsed ?? 0) + " · click to stop"
+                tipAnchor: root.bar
+                onClicked: root.bar.recorderTool.stop()
+            }
             CaffeineIcon {
                 bar: root.bar
             }
@@ -522,6 +553,10 @@ PanelWindow {
         QsShortcut {
             name: "screenshot-window"; description: "Screenshot the active window"
             onPressed: { if (root.unlocked()) root.bar.screenshot("window"); }
+        }
+        QsShortcut {
+            name: "record-toggle"; description: "Start or stop screen recording"
+            onPressed: { if (root.unlocked()) root.bar.recorderTool.toggle(); }
         }
 
         QsShortcut {

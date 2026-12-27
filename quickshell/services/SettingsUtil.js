@@ -222,6 +222,10 @@ function criticalActions() {
     return ["notify", "lock", "suspend", "hibernate", "poweroff"];
 }
 
+function recordAudioOptions() {
+    return ["off", "desktop", "mic", "both"];
+}
+
 function profileOrder(hasPerformance) {
     return hasPerformance ? ["balanced", "powersaver", "performance"] : ["balanced", "powersaver"];
 }

@@ -17,6 +17,7 @@ ShellRoot {
         lockContext: lockContext
         sessionLock: sessionLock
         screenshotTool: screenshotTool
+        recorderTool: recorderTool
         visible: Services.LockIntent.known && !bar.screenFullscreen
     }
     Variants {
@@ -58,6 +59,11 @@ ShellRoot {
             if (typeof mode !== "string" || mode.length > 16)
                 return;
             bar.screenshot(mode);
+        }
+        function record(action: string): void {
+            if (typeof action !== "string" || action.length > 16)
+                return;
+            bar.record(action);
         }
     }
 
@@ -109,6 +115,9 @@ ShellRoot {
     }
     Screenshot {
         id: screenshotTool
+    }
+    Recorder {
+        id: recorderTool
     }
 
     component PopupAnchor: PanelWindow {

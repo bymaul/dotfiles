@@ -43,5 +43,6 @@ GTK3/GTK4 settings and CSS, Qt6ct colors, and xsettingsd follow the active palet
 - Needs a Nerd Font. `starship` installs itself on first `zsh` run.
 - herdr is the default multiplexer: run `herdr` to attach, or `h` to jump to a workspace.
 - Power, display scale, and theming live in the Settings popup. Lid-close handling is installed with `quickshell/scripts/power-logind --apply` or from Settings and reloads logind immediately; no reboot needed.
+- Screen recording: `Alt + Print` opens the audio menu for the focused monitor; press again or click the bar indicator to stop. Recordings save to `~/Videos/Recordings`.
 - Tweak Hyprland directly in `hypr/hyprland.lua`.
 - ASUS laptops only: `sudo pacman -S asusctl` unlocks Quiet / Balanced / Performance + charge limit.
