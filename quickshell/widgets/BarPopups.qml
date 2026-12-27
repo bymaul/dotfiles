@@ -224,6 +224,13 @@ Item {
     function togglePopup(name: string, focus = ""): void {
         root.showPopup(name, null, focus);
     }
+    function openNotificationsFocus(): void {
+        if (!controlPanelPopup.visible || root.pickerActive) {
+            root.togglePopup("control", "notifications");
+            return;
+        }
+        controlPanelPopup.openNotificationsFocus();
+    }
     function showExclusive(target, returnTo = null, focus = ""): void {
         if (!target)
             return;

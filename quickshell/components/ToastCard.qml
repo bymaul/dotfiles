@@ -41,7 +41,7 @@ Rectangle {
 
     width: Services.Theme.popupWidth
     height: content.height + 16
-    color: card.hovered ? Services.Theme.hoverBg : Services.Theme.surface
+    color: card.hovered ? Services.Theme.hoverBg : Services.Theme.bg
     border.width: 1
     border.color: card.danger ? Services.Theme.danger : card.hovered ? Services.Theme.accent : Services.Theme.border
     readonly property bool danger: {
@@ -79,7 +79,7 @@ Rectangle {
             const internal = card.notification?.qsInternal === true;
             Services.Notifs.hideToast(card.notification);
             if (!internal)
-                card.bar.popupManager.togglePopup("control", "notifications");
+                card.bar.popupManager.openNotificationsFocus();
         }
     }
     Timer {

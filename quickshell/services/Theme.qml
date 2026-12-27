@@ -165,7 +165,7 @@ Singleton {
     property int osdTimeout: 1500
     property int lowToastTimeout: 3000
     property int criticalToastTimeout: 30000
-    property int toastMax: 5
+    property int toastMax: 2
     property int centerListMaxHeight: 360
     property int toastBodyMaxLines: 3
     property int centerBodyMaxLines: 4

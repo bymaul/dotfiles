@@ -9,6 +9,7 @@ Singleton {
     property var toasts: []
     property var pending: []
     property bool suppressToasts: false
+    property bool historyVisible: false
     property var center: []
     property bool centerVisible: false
     readonly property var groups: {
@@ -537,6 +538,8 @@ Singleton {
             return;
         if (Modes.dndActive && !notifs.bypassesDnd(notification))
             return;
+        if (notifs.historyVisible && !notifs.isOsd(notification))
+            return;
         if (notifs.suppressToasts) {
             if (syncId === undefined || (notification.actions ?? []).length > 0)
                 notifs.pending = [notification, ...notifs.pending].slice(0, Theme.toastMax);
@@ -618,6 +621,10 @@ Singleton {
     onCenterVisibleChanged: {
         if (notifs.centerVisible)
             notifs.timeTick += 1;
+    }
+    onHistoryVisibleChanged: {
+        if (notifs.historyVisible)
+            notifs.toasts = notifs.toasts.filter(t => notifs.isOsd(t));
     }
     TimedProcess {
         id: openProcess

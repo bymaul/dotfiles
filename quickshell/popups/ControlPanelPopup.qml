@@ -2969,7 +2969,7 @@ BasePopup {
         root.stepSelection(dir);
     }
 
-    // Notifications navigation helpers (kept from the previous panel)
+    // Notifications navigation helpers
     function adjustNotif(dir: int): void {
         const row = root.selectedNotifRow();
         if (!row)
@@ -3182,6 +3182,26 @@ BasePopup {
     }
     function setOpenFocus(kind: string): void {
         root.pendingFocus = kind;
+    }
+    function openNotificationsFocus(): void {
+        if (!root.visible)
+            return;
+        if (root.dnsCustomVisible)
+            root.closeDnsCustom();
+        root.exitPage("");
+        if (root.searching) {
+            root.searching = false;
+            root.searchQuery = "";
+            root.savedSearchKey = "";
+            searchField.releaseFocus();
+        }
+        root.resetTrayState();
+        if (root.hasNotifications) {
+            root.setControlTab(1);
+            root.focusNewestNotification();
+        } else {
+            root.setControlTab(0);
+        }
     }
 
     // Wi-Fi page
@@ -3568,10 +3588,13 @@ BasePopup {
             root.actionIndex = -1;
             searchField.releaseFocus();
         }
-        Services.Notifs.setSuppressed(visible);
         Services.Notifs.centerVisible = visible;
+        Services.Notifs.historyVisible = root.visible && root.showNotifTab;
         if (visible)
             notifPolish.restart();
+    }
+    onShowNotifTabChanged: {
+        Services.Notifs.historyVisible = root.visible && root.showNotifTab;
     }
 
     PanelNavKeys {
