@@ -19,9 +19,6 @@ PanelWindow {
     BarDivider {}
     WlrLayershell.namespace: "qs-bar"
     readonly property string slimName: slim.targetScreen?.name ?? ""
-    readonly property var mainScreen: Services.Monitors.mainScreen(Quickshell.screens)
-    readonly property string mainName: slim.mainScreen?.name ?? ""
-    readonly property bool mainFullscreen: Services.HyprBridge.isAnyFullscreen(slim.mainName)
     MonitorHeader {
         screenName: slim.slimName
     }
@@ -31,7 +28,6 @@ PanelWindow {
             rightMargin: Services.Theme.barMargin
             verticalCenter: parent.verticalCenter
         }
-        visible: slim.mainFullscreen
         text: Qt.formatDateTime(Services.Clock.date, "ddd dd MMM HH:mm")
         color: Services.Theme.fg
         font.family: Services.Theme.font
