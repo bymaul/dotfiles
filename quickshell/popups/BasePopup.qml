@@ -143,6 +143,9 @@ PopupWindow {
     function cancelOrClose(): void {
         base.close();
     }
+    function escapeAction(): void {
+        base.cancelOrClose();
+    }
     function stepListView(view, dir: int, stride: int): void {
         if (!view || view.count === 0)
             return;
@@ -159,7 +162,7 @@ PopupWindow {
         sequence: "Escape"
         autoRepeat: false
         enabled: base.visible && base.escArmed()
-        onActivated: base.cancelOrClose()
+        onActivated: base.escapeAction()
     }
     Shortcut {
         sequence: "q"

@@ -14,17 +14,21 @@ BasePopup {
     property bool searching: false
     property string query: ""
     readonly property bool popupOpen: root.visible || root.reanchoring
+    readonly property bool hasQuery: root.query !== ""
+    readonly property bool searchVisible: root.searching || root.hasQuery
     readonly property bool canSwitchTab: root.visible && !root.searching && !(root.activeTab === 0 && clipboardPage.wipeConfirm)
     readonly property string activeTabName: root.activeTab === 1 ? "emoji" : "clipboard"
     readonly property int visibleChildCount: 2 + (root.hintText !== "" ? 1 : 0)
     readonly property real layoutGaps: Math.max(0, root.visibleChildCount - 1) * Services.Theme.popupSpacing
-    readonly property real topHeight: root.searching ? Services.Theme.rowHeight : root.tabHeight
+    readonly property real topHeight: root.searchVisible ? Services.Theme.rowHeight : root.tabHeight
     readonly property real pageHeight: root.activeTab === 0 ? clipboardPage.implicitHeight : emojiPage.implicitHeight
     readonly property string hintText: {
         if (root.activeTab === 0 && clipboardPage.wipeConfirm)
             return "h/l choose · Enter confirm · Esc cancel";
         if (root.searching)
-            return root.activeTab === 0 ? "Enter paste · Esc list" : "Enter copy · Esc list";
+            return root.activeTab === 0 ? "Enter paste · Esc navigate" : "Enter copy · Esc navigate";
+        if (root.hasQuery)
+            return root.activeTab === 0 ? "j/k move · Enter paste · / edit · Esc clear" : "hjkl move · Enter copy · / edit · Esc clear";
         if (root.activeTab === 0)
             return "d delete · p pin · D wipe · / search";
         return "/ search · hjkl move · Enter copy";
@@ -41,24 +45,26 @@ BasePopup {
             search.forceFocus();
             return;
         }
-        root.query = "";
         root.searching = true;
         Qt.callLater(function() {
             if (root.visible && root.searching)
                 search.forceFocus();
         });
     }
-    function endSearch(): void {
+    function leaveSearch(): void {
         if (!root.searching)
             return;
         root.searching = false;
-        root.query = "";
         search.releaseFocus();
+    }
+    function clearSearch(): void {
+        root.leaveSearch();
+        root.query = "";
     }
     function selectTab(index: int): void {
         if (index < 0 || index > 1 || root.activeTab === index)
             return;
-        root.endSearch();
+        root.clearSearch();
         root.activeTab = index;
     }
     function setOpenTab(name: string): void {
@@ -88,12 +94,23 @@ BasePopup {
     }
     function cancelOrClose(): void {
         if (root.searching) {
-            root.endSearch();
+            root.leaveSearch();
             return;
         }
         if (root.activeTab === 0 && clipboardPage.cancelIfNeeded())
             return;
         root.close();
+    }
+    function escapeAction(): void {
+        if (root.searching) {
+            root.leaveSearch();
+            return;
+        }
+        if (root.hasQuery) {
+            root.clearSearch();
+            return;
+        }
+        root.cancelOrClose();
     }
     function escArmed(): bool {
         return !search.hasFocus;
@@ -104,6 +121,17 @@ BasePopup {
         root.searching = false;
         root.query = "";
         search.releaseFocus();
+    }
+    Connections {
+        target: search
+        function onHasFocusChanged() {
+            if (!search.hasFocus) {
+                if (root.searching)
+                    root.leaveSearch();
+            } else if (!root.searching) {
+                root.searching = true;
+            }
+        }
     }
 
     Shortcut {
@@ -125,17 +153,18 @@ BasePopup {
     PopupCard {
         PanelTabs {
             id: tabs
-            visible: !root.searching
+            visible: !root.searchVisible
             labels: ["Clipboard", "Emoji"]
             currentIndex: root.activeTab
             onPicked: index => root.selectTab(index)
         }
         SearchField {
             id: search
-            visible: root.searching
+            visible: root.searchVisible
             text: root.query
-            accentBorder: true
+            accentBorder: root.searching
             catchEscape: true
+            focusOnClick: true
             placeholder: root.activeTab === 0 ? "Search clipboard" : "Search emoji"
             onTextChanged: {
                 const next = String(search.text ?? "").slice(0, 256);
@@ -145,7 +174,7 @@ BasePopup {
             onUpPressed: root.stepSelection(-1)
             onDownPressed: root.stepSelection(1)
             onAccepted: root.acceptSelection()
-            onEscapePressed: root.endSearch()
+            onEscapePressed: root.leaveSearch()
         }
         ClipboardPage {
             id: clipboardPage

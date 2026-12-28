@@ -6,6 +6,7 @@ Rectangle {
     property alias input: field
     property bool accentBorder: false
     property bool catchEscape: false
+    property bool focusOnClick: false
     property string placeholder: ""
     readonly property bool hasFocus: field.activeFocus
     signal upPressed()
@@ -31,6 +32,7 @@ Rectangle {
             rightMargin: 10
         }
         verticalAlignment: TextInput.AlignVCenter
+        activeFocusOnPress: root.focusOnClick
         color: Services.Theme.fg
         font.family: Services.Theme.font
         font.pixelSize: Services.Theme.px13

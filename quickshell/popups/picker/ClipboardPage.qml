@@ -407,7 +407,7 @@ Item {
     function requestWipe(): void {
         if (root.pinActionBusy())
             return;
-        root.popup.endSearch();
+        root.popup.clearSearch();
         root.wipeConfirm = true;
         root.wipeChoice = 1;
     }
