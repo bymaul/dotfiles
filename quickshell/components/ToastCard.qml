@@ -68,7 +68,7 @@ Rectangle {
         card.seq;
         return Math.max(0, Services.Notifs.effectiveTimeout(card.notification));
     }
-    readonly property bool hovered: cardArea.containsMouse || dismissArea.containsMouse
+    readonly property bool hovered: cardArea.containsMouse || bodyHover.hovered || dismissArea.containsMouse
 
     MouseArea {
         id: cardArea
@@ -76,16 +76,7 @@ Rectangle {
         hoverEnabled: true
         onClicked: mouse => {
             mouse.accepted = true;
-            const n = card.notification;
-            const internal = n?.qsInternal === true;
-            Services.Notifs.hideToast(n);
-            if (!internal) {
-                card.bar.popupManager.openNotificationsFocus();
-                return;
-            }
-            try {
-                Services.Notifs.activateDefault(n);
-            } catch (_) {}
+            Services.Notifs.activateToast(card.notification);
         }
     }
     Timer {
@@ -211,6 +202,9 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     maximumLineCount: Services.Theme.toastBodyMaxLines
                     elide: Text.ElideRight
+                    HoverHandler {
+                        id: bodyHover
+                    }
                 }
                 ProgressBar {
                     width: parent.width

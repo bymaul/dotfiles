@@ -116,6 +116,25 @@ Singleton {
             return;
         notifs.finishActivation(n, ok);
     }
+    function activateToast(n): void {
+        if (!n)
+            return;
+        const internal = n.qsInternal === true;
+        notifs.hideToast(n);
+        let ok = false;
+        try {
+            ok = notifs.activateDefault(n);
+        } catch (_) {
+            ok = false;
+        }
+        if (!internal && !ok) {
+            notifs.openEntry({
+                appName: n.appName ?? "",
+                desktopEntry: n.desktopEntry ?? "",
+                filepath: notifs.filepathOf(n)
+            }, () => {});
+        }
+    }
     function groupKeyOf(n): string {
         const de = notifs.desktopEntryOf(n);
         if (de !== "")

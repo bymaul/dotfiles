@@ -3218,27 +3218,6 @@ BasePopup {
     function setOpenFocus(kind: string): void {
         root.pendingFocus = kind;
     }
-    function openNotificationsFocus(): void {
-        if (!root.visible)
-            return;
-        if (root.dnsCustomVisible)
-            root.closeDnsCustom();
-        root.exitPage("");
-        if (root.searching) {
-            root.searching = false;
-            root.searchQuery = "";
-            root.savedSearchKey = "";
-            searchField.releaseFocus();
-        }
-        root.resetTrayState();
-        if (root.hasNotifications) {
-            root.setControlTab(1);
-            root.focusNewestNotification();
-        } else {
-            root.setControlTab(0);
-        }
-    }
-
     // Wi-Fi page
     function openWifiPage(): void {
         Services.Nmcli.popupOpen = true;
