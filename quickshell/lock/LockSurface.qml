@@ -104,7 +104,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: Services.Theme.bg
-        opacity: 0.2
+        opacity: root.lightTheme ? 0.08 : 0.12
     }
 
     Rectangle {
@@ -113,27 +113,27 @@ Item {
             orientation: Gradient.Vertical
             GradientStop {
                 position: 0.0
-                color: root.tint(root.lightTheme ? 0.66 : 0.52)
+                color: root.tint(root.lightTheme ? 0.56 : 0.44)
             }
             GradientStop {
                 position: 0.18
-                color: root.tint(root.lightTheme ? 0.62 : 0.16)
+                color: root.tint(root.lightTheme ? 0.42 : 0.12)
             }
             GradientStop {
                 position: 0.36
-                color: root.tint(root.lightTheme ? 0.88 : 0.38)
+                color: root.tint(root.lightTheme ? 0.68 : 0.26)
             }
             GradientStop {
                 position: 0.55
-                color: root.tint(root.lightTheme ? 0.88 : 0.52)
+                color: root.tint(root.lightTheme ? 0.68 : 0.30)
             }
             GradientStop {
                 position: 0.72
-                color: root.tint(root.lightTheme ? 0.70 : 0.34)
+                color: root.tint(root.lightTheme ? 0.52 : 0.22)
             }
             GradientStop {
                 position: 1.0
-                color: root.tint(root.lightTheme ? 0.96 : 0.94)
+                color: root.tint(root.lightTheme ? 0.92 : 0.86)
             }
         }
     }
@@ -145,67 +145,11 @@ Item {
         onClicked: root.revealInput()
     }
 
-    Rectangle {
-        id: notifBadge
-        anchors {
-            top: parent.top
-            right: parent.right
-            topMargin: 24 * root.uiScale
-            rightMargin: 28 * root.uiScale
-        }
-        visible: Services.Notifs.count > 0
-        width: badgeRow.implicitWidth + 24 * root.uiScale
-        height: 32 * root.uiScale
-        color: root.alphaColor(root.surfaceHex, 0.94)
-        border.width: 1
-        border.color: Services.Theme.border
-
-        Row {
-            id: badgeRow
-            anchors.centerIn: parent
-            spacing: 6 * root.uiScale
-            readonly property int normalCount: Math.max(0, Services.Notifs.count - Services.Notifs.criticalCount)
-            readonly property int critCount: Services.Notifs.criticalCount
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: ""
-                color: Services.Theme.fg
-                font.family: Services.Theme.font
-                font.pixelSize: Math.round(12 * root.uiScale)
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: badgeRow.normalCount > 0
-                text: badgeRow.normalCount + (badgeRow.normalCount === 1 ? " Notification" : " Notifications")
-                color: Services.Theme.fg
-                font.family: Services.Theme.font
-                font.pixelSize: Math.round(12 * root.uiScale)
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: badgeRow.normalCount > 0 && badgeRow.critCount > 0
-                text: "·"
-                color: Services.Theme.dim
-                font.family: Services.Theme.font
-                font.pixelSize: Math.round(12 * root.uiScale)
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: badgeRow.critCount > 0
-                text: badgeRow.critCount + " Critical"
-                color: Services.Theme.danger
-                font.family: Services.Theme.font
-                font.pixelSize: Math.round(12 * root.uiScale)
-            }
-        }
-    }
-
     Column {
         id: centerColumn
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: -12 * root.uiScale
-        width: Math.min(400 * root.uiScale, Math.max(180, root.width - 48 * root.uiScale))
+        anchors.verticalCenterOffset: -8 * root.uiScale
+        width: Math.min(420 * root.uiScale, Math.max(220, root.width - 48 * root.uiScale))
         spacing: 0
 
         Text {
@@ -214,45 +158,38 @@ Item {
             text: Qt.formatDateTime(Services.Clock.date, "HH:mm")
             color: Services.Theme.white
             font.family: Services.Theme.font
-            font.pixelSize: Math.round(104 * root.uiScale)
+            font.pixelSize: Math.round(84 * root.uiScale)
             font.weight: Font.DemiBold
         }
         Item {
             width: 1
-            height: 2 * root.uiScale
+            height: 4 * root.uiScale
         }
         Text {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             text: Qt.formatDateTime(Services.Clock.date, "dddd, d MMMM")
             color: Services.Theme.fg
-            opacity: 0.9
+            opacity: 0.82
             font.family: Services.Theme.font
-            font.pixelSize: Math.round(14 * root.uiScale)
-            font.letterSpacing: 0.4 * root.uiScale
+            font.pixelSize: Math.round(13 * root.uiScale)
+            font.letterSpacing: 0.2 * root.uiScale
         }
         Item {
             width: parent.width
             height: 26 * root.uiScale
-            Rectangle {
-                anchors.centerIn: parent
-                width: 32 * root.uiScale
-                height: 1
-                color: Services.Theme.accent
-                opacity: 0.75
-            }
         }
         Item {
-            id: authSlot
+            id: authArea
             width: parent.width
-            height: 162 * root.uiScale
+            height: 168 * root.uiScale
 
             Row {
                 id: idleHint
                 anchors.top: parent.top
-                anchors.topMargin: 42 * root.uiScale
+                anchors.topMargin: 36 * root.uiScale
                 anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 9 * root.uiScale
+                spacing: 10 * root.uiScale
                 visible: !root.context.inputReady
                 opacity: visible ? 1 : 0
 
@@ -268,7 +205,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "Press any key or click to unlock"
                     color: Services.Theme.fg
-                    opacity: 0.84
+                    opacity: 0.8
                     font.family: Services.Theme.font
                     font.pixelSize: Math.round(12 * root.uiScale)
                 }
@@ -281,7 +218,7 @@ Item {
                     left: parent.left
                     right: parent.right
                 }
-                height: 106 * root.uiScale
+                height: authContent.implicitHeight + 32 * root.uiScale
                 visible: root.context.inputReady
                 enabled: root.context.inputReady
                 opacity: root.context.inputReady ? 1 : 0
@@ -304,148 +241,158 @@ Item {
                     }
                 }
 
-                Item {
-                    id: authHeader
+                Column {
+                    id: authContent
                     anchors {
                         top: parent.top
-                        left: parent.left
-                        right: parent.right
                         topMargin: 16 * root.uiScale
-                        leftMargin: 16 * root.uiScale
-                        rightMargin: 16 * root.uiScale
+                        horizontalCenter: parent.horizontalCenter
                     }
-                    height: 20 * root.uiScale
+                    width: parent.width - 32 * root.uiScale
+                    spacing: 10 * root.uiScale
 
-                    Text {
-                        id: headerGlyph
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "󰌾"
-                        color: Services.Theme.accent
-                        font.family: Services.Theme.font
-                        font.pixelSize: Math.round(14 * root.uiScale)
-                    }
-                    Text {
-                        anchors {
-                            left: headerGlyph.right
-                            leftMargin: 8 * root.uiScale
-                            right: parent.right
-                            verticalCenter: parent.verticalCenter
-                        }
-                        text: root.context.unlockInProgress ? "Unlocking..." : root.context.loginUser !== "" ? "Unlock as " + root.context.loginUser : "Enter password"
-                        color: Services.Theme.fg
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        font.family: Services.Theme.font
-                        font.pixelSize: Math.round(12 * root.uiScale)
-                    }
-                }
+                    Item {
+                        id: authHeader
+                        width: parent.width
+                        height: 20 * root.uiScale
 
-                Rectangle {
-                    id: inputRow
-                    anchors {
-                        top: authHeader.bottom
-                        topMargin: 12 * root.uiScale
-                        left: parent.left
-                        right: parent.right
-                        leftMargin: 16 * root.uiScale
-                        rightMargin: 16 * root.uiScale
-                    }
-                    height: 42 * root.uiScale
-                    color: Services.Theme.bg
-                    border.width: 1
-                    border.color: root.context.faillockLocked || root.context.showFailure ? Services.Theme.danger : root.context.statusKind === "warn" ? Services.Theme.warn : field.activeFocus ? Services.Theme.accent : Services.Theme.border
-
-                    Text {
-                        anchors {
-                            left: parent.left
-                            leftMargin: 12 * root.uiScale
-                            verticalCenter: parent.verticalCenter
+                        Text {
+                            id: headerGlyph
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "󰌾"
+                            color: Services.Theme.accent
+                            font.family: Services.Theme.font
+                            font.pixelSize: Math.round(14 * root.uiScale)
                         }
-                        visible: field.text.length === 0
-                        text: "Password"
-                        color: Services.Theme.dim
-                        font.family: Services.Theme.font
-                        font.pixelSize: Math.round(13 * root.uiScale)
-                    }
-
-                    TextInput {
-                        id: field
-                        anchors {
-                            fill: parent
-                            leftMargin: 12 * root.uiScale
-                            rightMargin: 96 * root.uiScale
-                        }
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: Services.Theme.fg
-                        echoMode: TextInput.Password
-                        selectByMouse: false
-                        clip: true
-                        font.family: Services.Theme.font
-                        font.pixelSize: Math.round(13 * root.uiScale)
-                        enabled: root.context.inputReady && !root.context.unlockInProgress
-                        onTextChanged: root.context.currentText = text
-                        onActiveFocusChanged: {
-                            if (!activeFocus && root.locked && root.claimsFocus && root.context.inputReady && field.enabled)
-                                refocusDelay.restart();
-                        }
-                        Keys.onReturnPressed: root.context.tryUnlock()
-                        Keys.onEnterPressed: root.context.tryUnlock()
-                        Keys.onEscapePressed: root.context.currentText = ""
-                        Component.onCompleted: {
-                            if (root.locked && root.claimsFocus)
-                                initialFocus.restart();
-                        }
-                        Connections {
-                            target: root.context
-                            function onCurrentTextChanged() {
-                                if (field.text !== root.context.currentText)
-                                    field.text = root.context.currentText;
+                        Text {
+                            anchors {
+                                left: headerGlyph.right
+                                leftMargin: 8 * root.uiScale
+                                right: parent.right
+                                verticalCenter: parent.verticalCenter
                             }
-                            function onInputReadyChanged() {
-                                if (!root.locked || !root.claimsFocus)
-                                    return;
-                                if (root.context.inputReady)
-                                    Qt.callLater(() => root.focusFieldIfPossible());
-                                else
-                                    initialFocus.restart();
-                            }
-                            function onShowFailureChanged() {
-                                if (root.context.showFailure && root.locked && root.claimsFocus && root.context.inputReady && field.enabled)
-                                    field.forceActiveFocus();
-                            }
+                            text: root.context.unlockInProgress ? "Unlocking..." : root.context.loginUser !== "" ? "Unlock as " + root.context.loginUser : "Enter password"
+                            color: Services.Theme.fg
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
+                            font.family: Services.Theme.font
+                            font.pixelSize: Math.round(12 * root.uiScale)
                         }
                     }
 
                     Rectangle {
-                        id: submitButton
-                        readonly property bool canSubmit: root.context.inputReady && root.context.currentText !== "" && !root.context.unlockInProgress
-                        anchors {
-                            right: parent.right
-                            rightMargin: 4 * root.uiScale
-                            verticalCenter: parent.verticalCenter
-                        }
-                        width: 84 * root.uiScale
-                        height: 34 * root.uiScale
-                        color: submitButton.canSubmit ? Services.Theme.accent : Services.Theme.hoverBg
+                        id: inputRow
+                        width: parent.width
+                        height: 42 * root.uiScale
+                        color: Services.Theme.bg
                         border.width: 1
-                        border.color: submitButton.canSubmit ? Services.Theme.accent : Services.Theme.border
-                        opacity: submitButton.canSubmit && submitArea.containsMouse ? 0.88 : 1
+                        border.color: root.context.faillockLocked || root.context.showFailure ? Services.Theme.danger : root.context.statusKind === "warn" ? Services.Theme.warn : field.activeFocus ? Services.Theme.accent : Services.Theme.border
 
                         Text {
-                            anchors.centerIn: parent
-                            text: "Unlock"
-                            color: submitButton.canSubmit ? Services.Theme.accentFg : Services.Theme.dim
+                            anchors {
+                                left: parent.left
+                                leftMargin: 12 * root.uiScale
+                                verticalCenter: parent.verticalCenter
+                            }
+                            visible: field.text.length === 0
+                            text: "Password"
+                            color: Services.Theme.dim
                             font.family: Services.Theme.font
-                            font.pixelSize: Math.round(12 * root.uiScale)
+                            font.pixelSize: Math.round(13 * root.uiScale)
                         }
-                        MouseArea {
-                            id: submitArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            enabled: submitButton.canSubmit
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: root.context.tryUnlock()
+
+                        TextInput {
+                            id: field
+                            anchors {
+                                fill: parent
+                                leftMargin: 12 * root.uiScale
+                                rightMargin: 96 * root.uiScale
+                            }
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: Services.Theme.fg
+                            echoMode: TextInput.Password
+                            selectByMouse: false
+                            clip: true
+                            font.family: Services.Theme.font
+                            font.pixelSize: Math.round(13 * root.uiScale)
+                            enabled: root.context.inputReady && !root.context.unlockInProgress
+                            onTextChanged: root.context.currentText = text
+                            onActiveFocusChanged: {
+                                if (!activeFocus && root.locked && root.claimsFocus && root.context.inputReady && field.enabled)
+                                    refocusDelay.restart();
+                            }
+                            Keys.onReturnPressed: root.context.tryUnlock()
+                            Keys.onEnterPressed: root.context.tryUnlock()
+                            Keys.onEscapePressed: root.context.currentText = ""
+                            Component.onCompleted: {
+                                if (root.locked && root.claimsFocus)
+                                    initialFocus.restart();
+                            }
+                            Connections {
+                                target: root.context
+                                function onCurrentTextChanged() {
+                                    if (field.text !== root.context.currentText)
+                                        field.text = root.context.currentText;
+                                }
+                                function onInputReadyChanged() {
+                                    if (!root.locked || !root.claimsFocus)
+                                        return;
+                                    if (root.context.inputReady)
+                                        Qt.callLater(() => root.focusFieldIfPossible());
+                                    else
+                                        initialFocus.restart();
+                                }
+                                function onShowFailureChanged() {
+                                    if (root.context.showFailure && root.locked && root.claimsFocus && root.context.inputReady && field.enabled)
+                                        field.forceActiveFocus();
+                                }
+                            }
                         }
+
+                        Rectangle {
+                            id: submitButton
+                            readonly property bool canSubmit: root.context.inputReady && root.context.currentText !== "" && !root.context.unlockInProgress
+                            anchors {
+                                right: parent.right
+                                rightMargin: 4 * root.uiScale
+                                verticalCenter: parent.verticalCenter
+                            }
+                            width: 80 * root.uiScale
+                            height: 32 * root.uiScale
+                            color: submitButton.canSubmit ? Services.Theme.accent : Services.Theme.hoverBg
+                            border.width: 1
+                            border.color: submitButton.canSubmit ? Services.Theme.accent : Services.Theme.border
+                            opacity: submitButton.canSubmit && submitArea.containsMouse ? 0.88 : 1
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "Unlock"
+                                color: submitButton.canSubmit ? Services.Theme.accentFg : Services.Theme.dim
+                                font.family: Services.Theme.font
+                                font.pixelSize: Math.round(12 * root.uiScale)
+                            }
+                            MouseArea {
+                                id: submitArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                enabled: submitButton.canSubmit
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: root.context.tryUnlock()
+                            }
+                        }
+                    }
+
+                    Text {
+                        id: statusText
+                        width: parent.width
+                        visible: root.context.statusText !== ""
+                        text: root.context.statusText
+                        textFormat: Text.PlainText
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        color: root.context.statusKind === "danger" ? Services.Theme.danger : root.context.statusKind === "warn" ? Services.Theme.warn : Services.Theme.fg
+                        font.family: Services.Theme.font
+                        font.pixelSize: Math.round(12 * root.uiScale)
                     }
                 }
 
@@ -482,53 +429,7 @@ Item {
                     }
                 }
             }
-
-            Rectangle {
-                id: statusBand
-                anchors {
-                    top: authPanel.bottom
-                    topMargin: 10 * root.uiScale
-                    left: parent.left
-                    right: parent.right
-                }
-                visible: root.context.statusText !== ""
-                height: statusText.implicitHeight + 12 * root.uiScale
-                color: root.tint(0.86)
-            }
-            Text {
-                id: statusText
-                anchors {
-                    top: statusBand.top
-                    topMargin: 6 * root.uiScale
-                    left: statusBand.left
-                    right: statusBand.right
-                    leftMargin: 14 * root.uiScale
-                    rightMargin: 14 * root.uiScale
-                }
-                visible: root.context.statusText !== ""
-                text: root.context.statusText
-                textFormat: Text.PlainText
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                color: root.context.statusKind === "danger" ? Services.Theme.danger : root.context.statusKind === "warn" ? Services.Theme.warn : Services.Theme.fg
-                font.family: Services.Theme.font
-                font.pixelSize: Math.round(12 * root.uiScale)
-            }
         }
-    }
-
-    Rectangle {
-        anchors {
-            left: parent.left
-            right: parent.right
-            bottom: bottomRail.top
-            bottomMargin: 10 * root.uiScale
-            leftMargin: 28 * root.uiScale
-            rightMargin: 28 * root.uiScale
-        }
-        height: 1
-        color: Services.Theme.border
-        opacity: 0.5
     }
 
     Item {
@@ -543,127 +444,104 @@ Item {
         }
         height: 40 * root.uiScale
 
-        Rectangle {
+        Item {
             id: mediaPanel
             anchors {
                 left: parent.left
                 verticalCenter: parent.verticalCenter
             }
             visible: root.lockPlayer != null
-            width: Math.min(400 * root.uiScale, Math.max(220 * root.uiScale, root.width * 0.34))
+            width: Math.min(360 * root.uiScale, Math.max(220 * root.uiScale, root.width * 0.30))
             height: parent.height
-            color: root.alphaColor(root.surfaceHex, 0.92)
-            border.width: 1
-            border.color: Services.Theme.border
 
-            Item {
-                anchors.fill: parent
-                anchors.leftMargin: 10 * root.uiScale
-                anchors.rightMargin: 12 * root.uiScale
+            Row {
+                id: mediaControls
+                anchors {
+                    left: parent.left
+                    verticalCenter: parent.verticalCenter
+                }
+                spacing: 2 * root.uiScale
 
-                Row {
-                    id: mediaControls
-                    anchors {
-                        left: parent.left
-                        verticalCenter: parent.verticalCenter
-                    }
-                    spacing: 2 * root.uiScale
+                Repeater {
+                    model: [
+                        {
+                            glyph: "󰒮",
+                            action: "prev",
+                            interactive: root.lockPlayer != null && root.lockPlayer.canGoPrevious !== false
+                        },
+                        {
+                            glyph: (root.lockPlayer?.isPlaying ?? false) ? "󰏤" : "󰐊",
+                            action: "toggle",
+                            interactive: root.lockPlayer != null && root.lockPlayer.canTogglePlaying !== false
+                        },
+                        {
+                            glyph: "󰒭",
+                            action: "next",
+                            interactive: root.lockPlayer != null && root.lockPlayer.canGoNext !== false
+                        }
+                    ]
+                    delegate: Item {
+                        id: mediaButton
+                        required property var modelData
 
-                    Repeater {
-                        model: [
-                            {
-                                glyph: "󰒮",
-                                action: "prev",
-                                interactive: root.lockPlayer != null && root.lockPlayer.canGoPrevious !== false
-                            },
-                            {
-                                glyph: (root.lockPlayer?.isPlaying ?? false) ? "󰏤" : "󰐊",
-                                action: "toggle",
-                                interactive: root.lockPlayer != null && root.lockPlayer.canTogglePlaying !== false
-                            },
-                            {
-                                glyph: "󰒭",
-                                action: "next",
-                                interactive: root.lockPlayer != null && root.lockPlayer.canGoNext !== false
-                            }
-                        ]
-                        delegate: Item {
-                            id: mediaButton
-                            required property var modelData
+                        width: 28 * root.uiScale
+                        height: 28 * root.uiScale
+                        opacity: modelData.interactive ? 1 : 0.32
 
-                            width: 26 * root.uiScale
-                            height: 28 * root.uiScale
-                            opacity: modelData.interactive ? 1 : 0.35
-
-                            Rectangle {
-                                anchors.fill: parent
-                                color: mediaButtonArea.containsMouse && mediaButton.modelData.interactive ? Services.Theme.hoverBg : "transparent"
-                            }
-                            Text {
-                                anchors.centerIn: parent
-                                text: mediaButton.modelData.glyph
-                                color: Services.Theme.fg
-                                font.family: Services.Theme.font
-                                font.pixelSize: Math.round(14 * root.uiScale)
-                            }
-                            MouseArea {
-                                id: mediaButtonArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                enabled: mediaButton.modelData.interactive
-                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                onClicked: {
-                                    if (mediaButton.modelData.action === "prev")
-                                        Services.Media.mediaPrev(root.lockPlayer);
-                                    else if (mediaButton.modelData.action === "toggle")
-                                        Services.Media.mediaToggle(root.lockPlayer);
-                                    else if (mediaButton.modelData.action === "next")
-                                        Services.Media.mediaNext(root.lockPlayer);
-                                }
+                        Text {
+                            anchors.centerIn: parent
+                            text: mediaButton.modelData.glyph
+                            color: mediaButtonArea.containsMouse && mediaButton.modelData.interactive ? Services.Theme.accent : Services.Theme.fg
+                            font.family: Services.Theme.font
+                            font.pixelSize: Math.round(14 * root.uiScale)
+                        }
+                        MouseArea {
+                            id: mediaButtonArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: mediaButton.modelData.interactive
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: {
+                                if (mediaButton.modelData.action === "prev")
+                                    Services.Media.mediaPrev(root.lockPlayer);
+                                else if (mediaButton.modelData.action === "toggle")
+                                    Services.Media.mediaToggle(root.lockPlayer);
+                                else if (mediaButton.modelData.action === "next")
+                                    Services.Media.mediaNext(root.lockPlayer);
                             }
                         }
                     }
                 }
-                Rectangle {
-                    id: mediaDivider
-                    anchors {
-                        left: mediaControls.right
-                        leftMargin: 8 * root.uiScale
-                        verticalCenter: parent.verticalCenter
-                    }
-                    width: 1
-                    height: 18 * root.uiScale
-                    color: Services.Theme.border
-                    opacity: 0.8
-                }
-                Column {
-                    anchors {
-                        left: mediaDivider.right
-                        leftMargin: 10 * root.uiScale
-                        right: parent.right
-                        verticalCenter: parent.verticalCenter
-                    }
-                    spacing: 1 * root.uiScale
+            }
 
-                    Text {
-                        width: parent.width
-                        text: Services.Media.cleanLabel(root.lockPlayer?.trackTitle) || Services.Media.cleanLabel(root.lockPlayer?.identity) || "Unknown"
-                        color: Services.Theme.fg
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        font.family: Services.Theme.font
-                        font.pixelSize: Math.round(12 * root.uiScale)
-                    }
-                    Text {
-                        width: parent.width
-                        visible: text !== ""
-                        text: Services.Media.cleanLabel(root.lockPlayer?.trackArtist)
-                        color: Services.Theme.dim
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        font.family: Services.Theme.font
-                        font.pixelSize: Math.round(11 * root.uiScale)
-                    }
+            Column {
+                anchors {
+                    left: mediaControls.right
+                    leftMargin: 14 * root.uiScale
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                spacing: 1 * root.uiScale
+
+                Text {
+                    width: parent.width
+                    text: Services.Media.cleanLabel(root.lockPlayer?.trackTitle) || Services.Media.cleanLabel(root.lockPlayer?.identity) || "Unknown"
+                    color: Services.Theme.fg
+                    opacity: 0.92
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    font.family: Services.Theme.font
+                    font.pixelSize: Math.round(12 * root.uiScale)
+                }
+                Text {
+                    width: parent.width
+                    visible: text !== ""
+                    text: Services.Media.cleanLabel(root.lockPlayer?.trackArtist)
+                    color: Services.Theme.dim
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    font.family: Services.Theme.font
+                    font.pixelSize: Math.round(11 * root.uiScale)
                 }
             }
         }
@@ -675,6 +553,49 @@ Item {
                 verticalCenter: parent.verticalCenter
             }
             spacing: 18 * root.uiScale
+
+            Row {
+                id: notifBadge
+                anchors.verticalCenter: parent.verticalCenter
+                visible: Services.Notifs.count > 0
+                spacing: 6 * root.uiScale
+                readonly property int normalCount: Math.max(0, Services.Notifs.count - Services.Notifs.criticalCount)
+                readonly property int critCount: Services.Notifs.criticalCount
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: ""
+                    color: notifBadge.critCount > 0 ? Services.Theme.danger : Services.Theme.fg
+                    opacity: notifBadge.critCount > 0 ? 1 : 0.72
+                    font.family: Services.Theme.font
+                    font.pixelSize: Math.round(12 * root.uiScale)
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: notifBadge.normalCount > 0
+                    text: notifBadge.normalCount + (notifBadge.normalCount === 1 ? " notification" : " notifications")
+                    color: Services.Theme.fg
+                    opacity: 0.86
+                    font.family: Services.Theme.font
+                    font.pixelSize: Math.round(12 * root.uiScale)
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: notifBadge.normalCount > 0 && notifBadge.critCount > 0
+                    text: "·"
+                    color: Services.Theme.dim
+                    font.family: Services.Theme.font
+                    font.pixelSize: Math.round(12 * root.uiScale)
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: notifBadge.critCount > 0
+                    text: notifBadge.critCount + " critical"
+                    color: Services.Theme.danger
+                    font.family: Services.Theme.font
+                    font.pixelSize: Math.round(12 * root.uiScale)
+                }
+            }
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
