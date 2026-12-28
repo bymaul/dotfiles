@@ -31,6 +31,7 @@ BasePopup {
     property string displayArrangeName: ""
     property string displayArrangeAxis: "row"
     property var trayMenu: null
+    property var trayRootHandle: null
     property var trayMenuOwner: null
     property var trayMenuStack: []
     property string trayAppSelectionKey: ""
@@ -470,12 +471,13 @@ BasePopup {
         return "";
     }
     function resetTrayState(): void {
-        if (root.trayMenu === null && root.trayMenuOwner === null && (root.trayMenuStack ?? []).length === 0 && root.trayAppSelectionKey === "")
+        if (root.trayMenu === null && root.trayRootHandle === null && root.trayMenuOwner === null && (root.trayMenuStack ?? []).length === 0 && root.trayAppSelectionKey === "")
             return;
         root.trayMenu = null;
         root.trayMenuOwner = null;
         root.trayMenuStack = [];
         root.trayAppSelectionKey = "";
+        root.trayRootHandle = null;
     }
     function trayPageRows(): var {
         const rows = [];
@@ -589,7 +591,8 @@ BasePopup {
         root.trayAppSelectionKey = appKey;
         root.trayMenuOwner = item;
         root.trayMenuStack = [];
-        root.trayMenu = item.menu;
+        root.trayRootHandle = item.menu;
+        root.trayMenu = root.trayRootHandle;
         root.actionIndex = -1;
         root.anchorKind = "control";
         root.anchorKey = "";
@@ -626,10 +629,7 @@ BasePopup {
         }
         if (root.trayInMenu) {
             const key = root.trayAppSelectionKey;
-            root.trayMenu = null;
-            root.trayMenuOwner = null;
-            root.trayMenuStack = [];
-            root.trayAppSelectionKey = "";
+            root.resetTrayState();
             root.traySelectAnchor(key);
             return true;
         }
@@ -3733,6 +3733,12 @@ BasePopup {
         sequences: ["Shift+J", "Shift+Down"]
         enabled: root.visible && root.selectedKind() === "calendar"
         onActivated: calendarCard.stepMonth(12)
+    }
+
+    // Keep the D-Bus menu tree alive while the navigation opener shows a submenu.
+    QsMenuOpener {
+        id: trayRootMenuKeeper
+        menu: root.trayRootHandle
     }
 
     QsMenuOpener {
