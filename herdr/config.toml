@@ -31,7 +31,7 @@ width = "80%"
 height = "90%"
 
 [[keys.command]]
-key = "prefix+Space"
+key = "prefix+o"
 type = "popup"
 command = "herdr-sessionizer"
 description = "sessionizer"
