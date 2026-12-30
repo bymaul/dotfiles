@@ -19,26 +19,30 @@ Singleton {
     onCaffeineActiveChanged: modes.persist()
     onDndActiveChanged: modes.persist()
     onBluelightActiveChanged: modes.persist()
-    function setCaffeine(on: bool): void {
+    property bool pendingCaffeineQuiet: false
+    function setCaffeine(on: bool, quiet: bool): void {
         modes.caffeineActive = on;
-        Notifs.notify({app: "caffeine", summary: on ? "Caffeine on" : "Caffeine off", syncId: "caffeine", timeout: Theme.osdTimeout});
+        if (!quiet)
+            Notifs.notify({app: "caffeine", summary: on ? "Caffeine on" : "Caffeine off", syncId: "caffeine", timeout: Theme.osdTimeout});
     }
-    function toggleCaffeine(): void {
+    function toggleCaffeine(quiet: bool): void {
         if (!modes.caffeineActive) {
+            modes.pendingCaffeineQuiet = quiet;
             caffeineCheck.running = true;
             return;
         }
-        modes.setCaffeine(false);
+        modes.setCaffeine(false, quiet);
     }
-    function toggleDnd(): void {
+    function toggleDnd(quiet: bool): void {
         modes.dndActive = !modes.dndActive;
-        Notifs.notify({app: "dnd", summary: modes.dndActive ? "DND on" : "DND off", syncId: "dnd", timeout: Theme.osdTimeout});
+        if (!quiet)
+            Notifs.notify({app: "dnd", summary: modes.dndActive ? "DND on" : "DND off", syncId: "dnd", timeout: Theme.osdTimeout});
     }
     property bool bluelightActive: false
     property int pendingBluelight: -1
     property bool pendingBluelightQuiet: false
-    function setBluelight(on: bool): void {
-        modes.applyBluelight(on, false);
+    function setBluelight(on: bool, quiet: bool): void {
+        modes.applyBluelight(on, quiet);
     }
     function applyBluelight(on: bool, quiet: bool): void {
         modes.bluelightActive = on;
@@ -55,8 +59,8 @@ Singleton {
         bluelightProc.command = ["timeout", "3", "hyprctl", "hyprsunset", "temperature", on ? "4000" : "6000"];
         bluelightProc.running = true;
     }
-    function toggleBluelight(): void {
-        modes.setBluelight(!modes.bluelightActive);
+    function toggleBluelight(quiet: bool): void {
+        modes.setBluelight(!modes.bluelightActive, quiet);
     }
     Process {
         id: sleepInhibitProc
@@ -84,10 +88,12 @@ Singleton {
         id: caffeineCheck
         command: ["timeout", "5", "sh", "-c", "command -v systemd-inhibit >/dev/null"]
         onExited: exitCode => {
+            const quiet = modes.pendingCaffeineQuiet;
+            modes.pendingCaffeineQuiet = false;
             if (exitCode !== 0)
                 Notifs.notify({app: "caffeine", summary: "Caffeine unavailable", body: "systemd-inhibit not found", timeout: Theme.osdTimeout});
             else if (!modes.caffeineActive)
-                modes.setCaffeine(true);
+                modes.setCaffeine(true, quiet);
         }
     }
     Process {

@@ -2513,13 +2513,13 @@ BasePopup {
     function setToggleValue(kind: string, on: bool): void {
         if (kind === "caffeine") {
             if (Services.Modes.caffeineActive !== on)
-                Services.Modes.toggleCaffeine();
+                Services.Modes.toggleCaffeine(true);
         } else if (kind === "dnd") {
             if (Services.Modes.dndActive !== on)
-                Services.Modes.toggleDnd();
+                Services.Modes.toggleDnd(true);
         } else if (kind === "bluelight") {
             if (Services.Modes.bluelightActive !== on)
-                Services.Modes.setBluelight(on);
+                Services.Modes.setBluelight(on, true);
         } else if (kind === "recording") {
             const recorder = root.bar?.recorderTool;
             if (recorder && on !== recorder.recording)
@@ -2550,7 +2550,7 @@ BasePopup {
             break;
         }
         case "volume":
-            Services.Media.adjustVolume(dir * Services.Theme.volumeStep);
+            Services.Media.adjustVolume(dir * Services.Theme.volumeStep, true);
             break;
         case "caffeine":
         case "dnd":
@@ -2734,13 +2734,13 @@ BasePopup {
             root.openPage("audio", "audio-in-volume", "microphone");
             return;
         case "caffeine":
-            Services.Modes.toggleCaffeine();
+            Services.Modes.toggleCaffeine(true);
             return;
         case "dnd":
-            Services.Modes.toggleDnd();
+            Services.Modes.toggleDnd(true);
             return;
         case "bluelight":
-            Services.Modes.toggleBluelight();
+            Services.Modes.toggleBluelight(true);
             return;
         case "recording":
             root.toggleRecording(root.bar?.recorderTool);
