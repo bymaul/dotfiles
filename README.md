@@ -34,7 +34,7 @@ theme set wallpaper --image ~/Pictures/wall.jpg
 theme apply                      # re-render the saved scheme
 ```
 
-Presets ship for Vague and Ember (dark, soft, and light). The active scheme is stored as `colorscheme` in `~/.local/share/quickshell/settings.json`; Quickshell reads the rendered palette from `~/.local/state/quickshell/palette.json`. Adding a preset is just dropping a new JSON file in `theme/palettes/`.
+Presets ship for Vague, Ember (dark, soft, and light), and Kanso (Ink and Pearl). The active scheme is stored as `colorscheme` in `~/.local/share/quickshell/settings.json`; Quickshell reads the rendered palette from `~/.local/state/quickshell/palette.json`. Adding a preset is just dropping a new JSON file in `theme/palettes/`.
 
 GTK3/GTK4 settings and CSS, Qt6ct colors, and xsettingsd follow the active palette too (dark: Adwaita-dark / prefer-dark). foot, herdr, and Hyprland reload immediately; gsettings/xsettingsd are refreshed for GTK/Qt apps. btop, yazi, lazygit, and nvim pick up the change on next launch.
 
