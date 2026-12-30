@@ -39,7 +39,7 @@ width = "80%"
 height = "90%"
 
 [ui.toast]
-delivery = "system"
+delivery = "herdr"
 
 [ui.sound]
 enabled = true
