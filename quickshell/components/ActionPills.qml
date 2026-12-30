@@ -14,6 +14,7 @@ Flow {
             required property var modelData
             required property int index
             readonly property bool focused: index === root.focusedIndex
+            readonly property bool danger: modelData.danger === true
             width: actionLabel.width + 16
             height: 24
             readonly property bool isHovered: actionArea.containsMouse
@@ -24,7 +25,7 @@ Flow {
                 id: actionLabel
                 anchors.centerIn: parent
                 text: modelData.text
-                color: parent.focused ? Services.Theme.accentFg : Services.Theme.fg
+                color: parent.focused ? Services.Theme.accentFg : parent.danger ? Services.Theme.danger : Services.Theme.fg
                 font.family: Services.Theme.font
                 font.pixelSize: Services.Theme.px12
             }
