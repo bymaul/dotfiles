@@ -37,7 +37,8 @@ def b16($key): .base16[$key].dark.color;
     operator: b16("base0c"),
     builtin: b16("base0a"),
     visual: (.colors.surface_container_high | d),
-    search: (.colors.surface_container_highest | d)
+    search: (.colors.surface_container_highest | d),
+    findHighlight: (.colors.surface_container_highest | d)
   },
   ansi: {
     black: b16("base00"),

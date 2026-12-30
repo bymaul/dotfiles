@@ -34,7 +34,7 @@
           <key>activeGuide</key>
           <string>@SYN_VISUAL@</string>
           <key>findHighlight</key>
-          <string>@SYN_SEARCH@</string>
+          <string>@SYN_FIND_HIGHLIGHT@</string>
           <key>gutterForeground</key>
           <string>@SYN_COMMENT@</string>
         </dict>

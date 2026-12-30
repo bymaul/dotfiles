@@ -34,7 +34,8 @@
     "operator": "#605848",
     "builtin": "#b84c30",
     "visual": "#b8ac96",
-    "search": "#989080"
+    "search": "#989080",
+    "findHighlight": "#989080"
   },
   "ansi": {
     "black": "#282418",

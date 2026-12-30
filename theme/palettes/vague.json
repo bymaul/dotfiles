@@ -7,6 +7,7 @@
     "overlay": "#252530",
     "line": "#333738",
     "border": "#606079",
+    "floatBorder": "#878787",
     "dim": "#878787",
     "fg": "#cdcdcd",
     "bright": "#ffffff",
@@ -34,7 +35,8 @@
     "operator": "#90a0b5",
     "builtin": "#b4d4cf",
     "visual": "#333738",
-    "search": "#405065"
+    "search": "#405065",
+    "findHighlight": "#3e5767"
   },
   "ansi": {
     "black": "#252530",

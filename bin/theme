@@ -268,7 +268,7 @@ render_all() {
         bg: .ui.bg,
         inactiveBg: .ui.surface,
         fg: .ui.fg,
-        floatBorder: .ui.border,
+        floatBorder: (.ui.floatBorder // .ui.border),
         line: .ui.overlay,
         comment: .syntax.comment,
         builtin: .syntax.builtin,

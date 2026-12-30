@@ -26,3 +26,4 @@ bright7=@ANSI_BRIGHT_WHITE_RAW@
 selection-foreground=@UI_FG_RAW@
 selection-background=@UI_OVERLAY_RAW@
 urls=@UI_PURPLE_RAW@
+flash=@UI_YELLOW_RAW@

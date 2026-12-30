@@ -11,17 +11,17 @@ gui:
     inactiveBorderColor:
       - "@UI_BORDER@"
     optionsTextColor:
-      - "@UI_DIM@"
+      - "@UI_BORDER@"
     selectedLineBgColor:
       - "@UI_OVERLAY@"
     cherryPickedCommitFgColor:
       - "@UI_RED@"
     cherryPickedCommitBgColor:
-      - "default"
+      - "bg"
     markedBaseCommitFgColor:
       - "@UI_YELLOW@"
     markedBaseCommitBgColor:
-      - "default"
+      - "bg"
     unstagedChangesColor:
       - "@UI_RED@"
     defaultFgColor:
