@@ -148,4 +148,21 @@ Singleton {
                 cb(false, msg);
         }
     }
+    Process {
+        id: guardProc
+        command: ["python3", dns.helperPath, "guard"]
+        onExited: exitCode => {
+            guardRestartTimer.restart();
+        }
+        Component.onCompleted: guardProc.running = true
+    }
+    Timer {
+        id: guardRestartTimer
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (!guardProc.running)
+                guardProc.running = true;
+        }
+    }
 }
