@@ -3,7 +3,6 @@
 alias cat=bat
 alias n=nvim
 alias lg=lazygit
-alias oc=opencode
 alias h=herdr-sessionizer
 alias ls="eza -a -l --header --icons --hyperlink --time-style relative"
 alias tree="eza --tree --icons -I 'node_modules'"

@@ -35,3 +35,14 @@ command -v mise >/dev/null 2>&1 && eval "$(mise activate zsh)"
 
 # --- Config modules ---
 source "$ZDOTDIR/aliases.zsh"
+
+# --- Local extensions ---
+() {
+    local dir="${XDG_CONFIG_HOME:-$HOME/.config}/zsh.d"
+    local frag
+    [[ -d "$dir" ]] || return 0
+    setopt localoptions nullglob
+    for frag in "$dir"/*.zsh; do
+        source "$frag"
+    done
+}

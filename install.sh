@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # install.sh - link dotfiles into $HOME with plain symlinks. Idempotent: safe to re-run.
 #
-#   ./install.sh [--dry-run] [--verify] [--backup] [--no-plugins] [--yes] [--category CAT]... [pkg...]
+#   ./install.sh [--dry-run] [--verify] [--backup] [--no-plugins] [--no-hooks] [--yes] [--category CAT]... [pkg...]
 #   ./install.sh --remove [--category CAT]... [pkg...]
 #
 # Manifest format (one table, no separate category map):
@@ -29,13 +29,9 @@ MANIFEST=(
     "extras dir   lazygit     lazygit           .config/lazygit"
     "extras dir   nvim        nvim              .config/nvim"
     "extras dir   yazi        yazi              .config/yazi"
-    "extras tree  agents      agents            .agents"
-    "extras file  agents      agents/AGENTS.md  .config/opencode/AGENTS.md"
-    "extras file  agents      agents/skills     .config/opencode/skills"
-    "extras file  agents      agents/AGENTS.md  .pi/agent/AGENTS.md"
 )
 
-DRY_RUN=0 VERIFY=0 BACKUP=0 NO_PLUGINS=0 ASSUME_YES=0
+DRY_RUN=0 VERIFY=0 BACKUP=0 NO_PLUGINS=0 NO_HOOKS=0 ASSUME_YES=0
 SWITCHED=0
 BACKUP_DIR="${DOT_BACKUP_DIR:-$HOME/.local/share/dotfiles-backup/$(date +%Y%m%d-%H%M%S)}"
 MODE=install
@@ -57,6 +53,7 @@ usage() {
     printf '  --verify         check links only, exit non-zero on mismatch\n'
     printf '  --backup         move unmanaged files aside instead of skipping\n'
     printf '  --no-plugins     skip theme reload hooks\n'
+    printf '  --no-hooks       skip post-install hooks\n'
     printf '  -y, --yes        never prompt\n'
     printf '  -C, --category CAT  only this category (repeatable)\n'
     printf 'categories:\n'
@@ -70,6 +67,7 @@ while (($#)); do
         --verify) VERIFY=1; DRY_RUN=1 ;;
         --backup) BACKUP=1 ;;
         --no-plugins) NO_PLUGINS=1 ;;
+        --no-hooks) NO_HOOKS=1 ;;
         -y|--yes) ASSUME_YES=1 ;;
         -C|--category|--only)
             [ $# -ge 2 ] || die "$1 needs a category name"
@@ -302,6 +300,23 @@ if [ -x "$REPO/bin/theme" ]; then
         "$REPO/bin/theme" apply --no-hooks >/dev/null 2>&1 && log "applied theme" || warn "theme apply failed"
     fi
 fi
+
+run_install_hooks() {
+    [ "$NO_HOOKS" -eq 1 ] && return 0
+    local hookdir="$HOME/.config/dotfiles/hooks/install.d" hook label
+    [ -d "$hookdir" ] || return 0
+    while IFS= read -r -d '' hook; do
+        [ -f "$hook" ] && [ -x "$hook" ] || continue
+        label="${hook#"$HOME"/}"
+        log "running hook $label"
+        if "$hook"; then
+            :
+        else
+            warn "hook $label failed"
+        fi
+    done < <(find "$hookdir" -mindepth 1 -maxdepth 1 \( -type f -o -type l \) -print0 | sort -z)
+}
+run_install_hooks
 
 missing=0
 for bin in hyprctl quickshell foot nvim herdr zsh starship lazygit \
